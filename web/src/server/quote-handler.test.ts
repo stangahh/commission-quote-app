@@ -5,8 +5,6 @@ import { ConfigError } from "./config";
 import { createQuoteHandler } from "./quote-handler";
 import type { VendorResult } from "./vendor-client";
 
-vi.mock("server-only", () => ({}));
-
 const valid = { loanAmount: 250_000, loanTermInMonths: 360, riskBand: "MEDIUM" };
 const quote = {
   quoteId: "3f2b8c1e-6d4a-4f7b-9c2e-1a5d8e9f0b12",

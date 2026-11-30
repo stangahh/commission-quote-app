@@ -6,8 +6,6 @@ import type { QuoteInput } from "@/lib/quote-schema";
 import type { VendorConfig } from "./config";
 import { requestQuote } from "./vendor-client";
 
-vi.mock("server-only", () => ({}));
-
 // A real HTTP stub on an ephemeral port. Each call takes the next queued
 // response (the last one repeats), so a test can script 503-then-200 etc.
 type StubResponse = {
