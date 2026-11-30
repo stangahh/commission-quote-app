@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FetchQuoteResult } from "@/lib/quote-client";
@@ -42,6 +42,37 @@ beforeEach(() => {
 });
 
 describe("QuoteForm", () => {
+  it("fills the term with a year preset and marks it pressed", async () => {
+    const { user, term } = setup();
+    const presets = screen.getByRole("group", { name: "Loan term presets" });
+
+    await user.click(within(presets).getByRole("button", { name: "25 yrs" }));
+
+    expect(term).toHaveValue("300");
+    expect(within(presets).getByRole("button", { name: "25 yrs" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(presets).getByRole("button", { name: "30 yrs" })).toHaveAttribute("aria-pressed", "false");
+
+    await user.clear(term);
+    await user.type(term, "120");
+    expect(within(presets).getByRole("button", { name: "10 yrs" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("clears a term error when a preset is chosen, and submits the preset months", async () => {
+    mockFetchQuote.mockResolvedValue({ ok: true, quote: QUOTE });
+    const { user, amount, risk, submit } = setup();
+    await user.type(amount, "250000");
+    await user.selectOptions(risk, "MEDIUM");
+    await user.click(submit);
+    expect(screen.getByText("Enter a loan term")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "30 yrs" }));
+    expect(screen.queryByText("Enter a loan term")).not.toBeInTheDocument();
+
+    await user.click(submit);
+    await waitFor(() => expect(mockFetchQuote).toHaveBeenCalledTimes(1));
+    expect(mockFetchQuote.mock.calls[0][0]).toEqual(VALID_INPUT);
+  });
+
   it("shows every required error, focuses the first field and does not submit when empty", async () => {
     const { user, amount, term, risk, submit } = setup();
 

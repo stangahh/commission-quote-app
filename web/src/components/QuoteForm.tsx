@@ -23,6 +23,9 @@ type QuoteRequest = { raw: false; input: QuoteInput } | { raw: true; body: Recor
 
 const EMPTY_VALUES: FormValues = { loanAmount: "", loanTermInMonths: "", riskBand: "" };
 
+// Common loan terms; each button fills the months field with years × 12.
+const TERM_PRESET_YEARS = [5, 10, 15, 20, 25, 30] as const;
+
 const RISK_BAND_LABELS: Record<(typeof RISK_BANDS)[number], string> = {
   LOW: "Low",
   MEDIUM: "Medium",
@@ -143,8 +146,12 @@ export function QuoteForm({
   }
 
   function handleChange(event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) {
-    const field = event.target.name as QuoteField;
-    const nextValues = { ...values, [field]: event.target.value };
+    setField(event.target.name as QuoteField, event.target.value);
+  }
+
+  // Shared by typing and the term presets, so both clear and recheck errors the same way.
+  function setField(field: QuoteField, value: string) {
+    const nextValues = { ...values, [field]: value };
     setValues(nextValues);
     setRequestError(null);
     setQuoteIsStale(true);
@@ -202,6 +209,22 @@ export function QuoteForm({
             inputMode="numeric"
             autoComplete="off"
           />
+          <div role="group" aria-label="Loan term presets" className={styles.presets}>
+            {TERM_PRESET_YEARS.map((years) => {
+              const months = String(years * 12);
+              return (
+                <button
+                  key={years}
+                  type="button"
+                  className={styles.preset}
+                  aria-pressed={values.loanTermInMonths === months}
+                  onClick={() => setField("loanTermInMonths", months)}
+                >
+                  {years} yrs
+                </button>
+              );
+            })}
+          </div>
         </Field>
 
         <Field field="riskBand" label="Risk band" error={errors.riskBand}>
