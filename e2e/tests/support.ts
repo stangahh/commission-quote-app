@@ -63,6 +63,11 @@ export async function gotoHydrated(page: Page, path: string) {
   });
 }
 
+/** The system clipboard's text. The context needs clipboard-read and clipboard-write granted. */
+export function readClipboard(page: Page): Promise<string> {
+  return page.evaluate(() => navigator.clipboard.readText());
+}
+
 /** Records every request to /api/quotes the page makes, to assert none (or some) were sent. */
 export function recordQuoteRequests(page: Page): string[] {
   const seen: string[] = [];

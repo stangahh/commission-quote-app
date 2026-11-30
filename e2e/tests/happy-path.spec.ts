@@ -5,6 +5,7 @@ import {
   gotoHydrated,
   holdQuoteRequests,
   QUOTES_PATH,
+  readClipboard,
   recordQuoteRequests,
   test,
   UUID,
@@ -51,7 +52,7 @@ async function expectQuote(page: Page, band: Band) {
   await expect(resultHeading).toBeVisible();
   const values = result.getByRole("definition");
   await expect(result.getByRole("term")).toHaveText(["Quote ID", "Commission rate", "Total commission"]);
-  await expect(values.nth(0)).toHaveText(UUID);
+  await expect(values.nth(0).locator("code")).toHaveText(UUID);
   await expect(values.nth(1)).toHaveText(BAND_QUOTES[band].rateText);
   await expect(values.nth(2)).toHaveText(BAND_QUOTES[band].totalText);
 }
@@ -254,6 +255,46 @@ test("an unreachable server shows the generic connection message", async ({ page
   await expect(f.alert).not.toContainText("Reference:");
   await expect(f.alert.getByRole("button", { name: "Try again" })).toBeEnabled();
   await expect(f.result).toHaveCount(0);
+});
+
+test("Copy quote ID puts the shown Quote ID on the clipboard", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await fill(page, "250000", "360", "MEDIUM");
+  const f = form(page);
+  await f.submit.click();
+  await expectQuote(page, "MEDIUM");
+
+  const shown = (await f.result.getByRole("definition").nth(0).locator("code").textContent())!;
+  expect(shown).toMatch(UUID);
+  const copy = f.result.getByRole("button", { name: "Copy quote ID" });
+  await expect(copy).toHaveText("Copy");
+  await copy.click();
+
+  await expect(copy).toHaveText("Copied");
+  expect(await readClipboard(page)).toBe(shown);
+});
+
+test("Copy reference ID in the error alert puts the shown reference on the clipboard", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.route(
+    `**${QUOTES_PATH}`,
+    (route) =>
+      route.fulfill({
+        status: 502,
+        headers: { "x-request-id": "e2e-copy-ref", "x-vendor-attempts": "2" },
+        json: { error: { code: "VENDOR_UNAVAILABLE", message: UNAVAILABLE, requestId: "e2e-copy-ref" } },
+      }),
+    { times: 1 },
+  );
+  await fill(page, "250000", "360", "MEDIUM");
+  const f = form(page);
+  await f.submit.click();
+  await expect(f.alert).toContainText("Reference: e2e-copy-ref");
+
+  const copy = f.alert.getByRole("button", { name: "Copy reference ID" });
+  await copy.click();
+  await expect(copy).toHaveText("Copied");
+  expect(await readClipboard(page)).toBe("e2e-copy-ref");
 });
 
 test.describe("layout", () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import type { Quote } from "@/lib/quote-api";
 import { fetchQuote, type RequestDiagnostics } from "@/lib/quote-client";
 import {
@@ -21,7 +21,6 @@ import {
 } from "@/lib/parse-input";
 import type { VendorScenario } from "@/lib/scenarios";
 import { CopyButton } from "./CopyButton";
-import { Diagnostics } from "./Diagnostics";
 import { Field } from "./Field";
 import { QuoteResult } from "./QuoteResult";
 import styles from "./QuoteForm.module.css";
@@ -41,10 +40,10 @@ type QuoteFormProps = {
   /** Demo only: replaces fetch, to simulate failures the real stack can't produce on demand. */
   fetchImpl?: typeof fetch;
   initialValues?: Partial<FormValues>;
-  /** Demo only: shows the request id and vendor attempts under the result or error. */
-  showDiagnostics?: boolean;
-  /** Rendered at the top of the outcome column, e.g. the demo's expected outcome. */
-  outcomeHeader?: ReactNode;
+  /** Demo only: called with null when a request starts, then with its request id and vendor attempts. */
+  onDiagnostics?: (diagnostics: RequestDiagnostics | null) => void;
+  /** Demo only: submits once on mount with the initial values, as if the user had pressed the button. */
+  autoSubmit?: boolean;
 };
 
 export function QuoteForm({
@@ -52,8 +51,8 @@ export function QuoteForm({
   skipClientValidation,
   fetchImpl,
   initialValues,
-  showDiagnostics,
-  outcomeHeader,
+  onDiagnostics,
+  autoSubmit,
 }: QuoteFormProps) {
   const [values, setValues] = useState<FormValues>(() => ({ ...EMPTY_VALUES, ...initialValues }));
   const [errors, setErrors] = useState<FormErrors>({});
@@ -62,7 +61,6 @@ export function QuoteForm({
   const [quote, setQuote] = useState<Quote | null>(null);
   // True once the inputs have changed since the quote on screen was generated.
   const [quoteIsStale, setQuoteIsStale] = useState(false);
-  const [diagnostics, setDiagnostics] = useState<RequestDiagnostics | null>(null);
 
   const formRef = useRef<HTMLFormElement>(null);
   const controllerRef = useRef<AbortController | null>(null);
@@ -85,13 +83,16 @@ export function QuoteForm({
     lastRequestRef.current = body;
     setPending(true);
     setRequestError(null);
-    setDiagnostics(null);
+    onDiagnostics?.(null);
     setQuote(null); // The old quote doesn't belong to this request, whatever happens next.
 
     try {
       const options = { signal: controller.signal, scenario, fetchImpl };
       const result = await fetchQuote(body, options);
-      setDiagnostics({ requestId: result.requestId, attempts: result.attempts });
+      // A request superseded by a newer one (or by unmount) must not report.
+      if (!controller.signal.aborted) {
+        onDiagnostics?.({ requestId: result.requestId, attempts: result.attempts });
+      }
       if (result.ok) {
         setQuote(result.quote);
         setQuoteIsStale(false);
@@ -115,8 +116,7 @@ export function QuoteForm({
     }
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function submit() {
     if (skipClientValidation) {
       setErrors({});
       // Send what was typed, blanks left out, to show the server's validation.
@@ -128,6 +128,20 @@ export function QuoteForm({
     showErrors(nextErrors);
     if (data) void send(data);
   }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    submit();
+  }
+
+  // No ref guard against StrictMode's second mount: the cleanup above aborts the first
+  // request, so a guard would leave the form stuck. In dev the second send simply wins.
+  useEffect(() => {
+    // Starting the request on mount is the point, and it sets state synchronously.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (autoSubmit) submit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
+  }, []);
 
   function handleRetry() {
     if (lastRequestRef.current && !pending) void send(lastRequestRef.current);
@@ -244,7 +258,6 @@ export function QuoteForm({
         </form>
 
         <div className={styles.outcome}>
-          {outcomeHeader}
           <QuoteResult quote={quote} stale={quoteIsStale} />
           {requestError && (
             <div role="alert" className={styles.alert}>
@@ -265,7 +278,6 @@ export function QuoteForm({
               {pending ? "Generating your quote…" : "Your quote will appear here."}
             </p>
           )}
-          {showDiagnostics && diagnostics && <Diagnostics {...diagnostics} />}
         </div>
       </div>
     </div>

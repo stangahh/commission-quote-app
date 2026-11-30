@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import type { RequestDiagnostics } from "@/lib/quote-client";
 import { QuoteForm } from "./QuoteForm";
 
 // The demo-only props, exercised through the real quote-client with a fake fetch.
@@ -59,6 +60,7 @@ describe("QuoteForm demo props", () => {
   });
 
   it("with skipClientValidation, sends what was typed and shows the server's field errors", async () => {
+    const onDiagnostics = vi.fn();
     const fetchImpl = fakeFetch(() =>
       json(
         400,
@@ -82,7 +84,7 @@ describe("QuoteForm demo props", () => {
         skipClientValidation
         fetchImpl={fetchImpl}
         initialValues={{ loanAmount: "-5", loanTermInMonths: "481", riskBand: "LOW" }}
-        showDiagnostics
+        onDiagnostics={onDiagnostics}
       />,
     );
 
@@ -93,7 +95,7 @@ describe("QuoteForm demo props", () => {
     expect(screen.getByLabelText("Loan amount")).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByLabelText("Loan amount")).toHaveFocus();
     expect(sentRequest(fetchImpl).body).toEqual({ loanAmount: -5, loanTermInMonths: 481, riskBand: "LOW" });
-    expect(screen.getByTestId("diagnostics")).toHaveTextContent("req-400");
+    expect(onDiagnostics).toHaveBeenLastCalledWith({ requestId: "req-400", attempts: undefined });
   });
 
   it("with skipClientValidation, sends parsed numbers and leaves blanks out", async () => {
@@ -109,23 +111,20 @@ describe("QuoteForm demo props", () => {
     expect(sentRequest(fetchImpl).body).toEqual({ loanAmount: 250000 });
   });
 
-  it("shows diagnostics with the reference and vendor attempts", async () => {
-    const fetchImpl = fakeFetch(() =>
-      json(200, QUOTE, { "x-request-id": "req-77", "x-vendor-attempts": "2" }),
-    );
+  it("reports diagnostics: null when a request starts, then the reference and vendor attempts", async () => {
+    const fetchImpl = fakeFetch(() => json(200, QUOTE, { "x-request-id": "req-77", "x-vendor-attempts": "2" }));
+    const onDiagnostics = vi.fn<(d: RequestDiagnostics | null) => void>();
     const user = userEvent.setup();
-    render(<QuoteForm scenario="flaky-once" fetchImpl={fetchImpl} initialValues={VALID} showDiagnostics />);
+    render(<QuoteForm scenario="flaky-once" fetchImpl={fetchImpl} initialValues={VALID} onDiagnostics={onDiagnostics} />);
 
-    expect(screen.queryByTestId("diagnostics")).not.toBeInTheDocument();
+    expect(onDiagnostics).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Generate Quote" }));
 
-    const diagnostics = await screen.findByTestId("diagnostics");
-    expect(diagnostics).toHaveTextContent("Request details:");
-    expect(diagnostics).toHaveTextContent("req-77");
-    expect(diagnostics).toHaveTextContent("Vendor attempts: 2");
+    await screen.findByText("$5,000.00");
+    expect(onDiagnostics.mock.calls).toEqual([[null], [{ requestId: "req-77", attempts: 2 }]]);
   });
 
-  it("shows diagnostics under an error too", async () => {
+  it("reports diagnostics for a failed request too", async () => {
     const fetchImpl = fakeFetch(() =>
       json(
         502,
@@ -133,23 +132,82 @@ describe("QuoteForm demo props", () => {
         { "x-vendor-attempts": "2" },
       ),
     );
+    const onDiagnostics = vi.fn();
     const user = userEvent.setup();
-    render(<QuoteForm fetchImpl={fetchImpl} initialValues={VALID} showDiagnostics />);
+    render(<QuoteForm fetchImpl={fetchImpl} initialValues={VALID} onDiagnostics={onDiagnostics} />);
 
     await user.click(screen.getByRole("button", { name: "Generate Quote" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Unavailable.");
-    expect(screen.getByTestId("diagnostics")).toHaveTextContent("Vendor attempts: 2");
+    expect(onDiagnostics.mock.calls).toEqual([[null], [{ requestId: "req-5", attempts: 2 }]]);
   });
 
-  it("hides diagnostics unless asked", async () => {
-    const fetchImpl = fakeFetch(() => json(200, QUOTE, { "x-vendor-attempts": "1" }));
+  it("reports nothing when client validation stops the submit", async () => {
+    const onDiagnostics = vi.fn();
+    const fetchImpl = fakeFetch(() => json(200, QUOTE));
+    const user = userEvent.setup();
+    render(<QuoteForm fetchImpl={fetchImpl} onDiagnostics={onDiagnostics} />);
+
+    await user.click(screen.getByRole("button", { name: "Generate Quote" }));
+
+    expect(onDiagnostics).not.toHaveBeenCalled();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("copies the reference from the error alert", async () => {
+    const fetchImpl = fakeFetch(() =>
+      json(502, { error: { code: "VENDOR_UNAVAILABLE", message: "Unavailable.", requestId: "req-copy-5" } }),
+    );
     const user = userEvent.setup();
     render(<QuoteForm fetchImpl={fetchImpl} initialValues={VALID} />);
 
     await user.click(screen.getByRole("button", { name: "Generate Quote" }));
+    const alert = await screen.findByRole("alert");
+    await user.click(within(alert).getByRole("button", { name: "Copy reference ID" }));
 
-    await screen.findByText("$5,000.00");
-    expect(screen.queryByTestId("diagnostics")).not.toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toBe("req-copy-5");
+    expect(within(alert).getByRole("button", { name: "Copy reference ID" })).toHaveTextContent("Copied");
+  });
+});
+
+describe("QuoteForm autoSubmit", () => {
+  it("submits once on mount with the initial values", async () => {
+    const fetchImpl = fakeFetch(() => json(200, QUOTE));
+    render(<QuoteForm autoSubmit scenario="slow" fetchImpl={fetchImpl} initialValues={VALID} />);
+
+    expect(await screen.findByText("$5,000.00")).toBeInTheDocument();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const { headers, body } = sentRequest(fetchImpl);
+    expect(headers.get("x-mock-scenario")).toBe("slow");
+    expect(body).toEqual({ loanAmount: 250000, loanTermInMonths: 360, riskBand: "MEDIUM" });
+  });
+
+  it("shows the loading state while the auto-submitted request is in flight", async () => {
+    let release!: () => void;
+    const fetchImpl = vi.fn<typeof fetch>(
+      () => new Promise((resolve) => (release = () => resolve(json(200, QUOTE)))),
+    );
+    render(<QuoteForm autoSubmit fetchImpl={fetchImpl} initialValues={VALID} />);
+
+    expect(screen.getByRole("button", { name: "Generating…" })).toBeDisabled();
+    expect(screen.getByText("Generating your quote…")).toBeInTheDocument();
+    release();
+    expect(await screen.findByText("$5,000.00")).toBeInTheDocument();
+  });
+
+  it("runs client validation, so invalid initial values show errors and send nothing", () => {
+    const fetchImpl = fakeFetch(() => json(200, QUOTE));
+    render(<QuoteForm autoSubmit fetchImpl={fetchImpl} />);
+
+    expect(screen.getByText("Select a risk band")).toBeInTheDocument();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("does not submit without autoSubmit", () => {
+    const fetchImpl = fakeFetch(() => json(200, QUOTE));
+    render(<QuoteForm fetchImpl={fetchImpl} initialValues={VALID} />);
+
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(screen.getByText("Your quote will appear here.")).toBeInTheDocument();
   });
 });

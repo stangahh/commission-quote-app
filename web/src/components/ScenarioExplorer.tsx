@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, type ChangeEvent } from "react";
+import type { RequestDiagnostics } from "@/lib/quote-client";
+import { Diagnostics } from "./Diagnostics";
 import { QuoteForm } from "./QuoteForm";
 import {
   DEFAULT_SCENARIO_ID,
@@ -26,16 +28,25 @@ type Props = {
 };
 
 export function ScenarioExplorer({ initialScenarioId }: Props) {
-  const [selectedId, setSelectedId] = useState(
-    () => findScenario(initialScenarioId)?.id ?? DEFAULT_SCENARIO_ID,
-  );
-  const selected = findScenario(selectedId)!;
+  // `run` counts chip presses. The form is keyed by id and run, so every press starts a fresh
+  // form (aborting any request in flight), and only a press (run > 0) submits it. The first
+  // render, including a ?scenario= deep link, shows the prefilled form idle.
+  const [choice, setChoice] = useState(() => ({
+    id: findScenario(initialScenarioId)?.id ?? DEFAULT_SCENARIO_ID,
+    run: 0,
+  }));
+  const [diagnostics, setDiagnostics] = useState<RequestDiagnostics | null>(null);
+  const selected = findScenario(choice.id)!;
 
-  function handleChange(event: ChangeEvent<HTMLInputElement>) {
-    const id = event.target.value;
-    setSelectedId(id);
+  function run(id: string) {
+    setChoice((current) => ({ id, run: current.run + 1 }));
+    setDiagnostics(null);
     // Keep the URL shareable without a navigation (Next.js syncs with the History API).
     window.history.replaceState(null, "", `?scenario=${encodeURIComponent(id)}`);
+  }
+
+  function handleChange(event: ChangeEvent<HTMLInputElement>) {
+    run(event.target.value);
   }
 
   return (
@@ -54,6 +65,11 @@ export function ScenarioExplorer({ initialScenarioId }: Props) {
                     value={entry.id}
                     checked={entry.id === selected.id}
                     onChange={handleChange}
+                    // React doesn't fire onChange when the value is unchanged, so pressing the
+                    // selected chip re-runs it here; any other press is handled by onChange.
+                    onClick={() => {
+                      if (entry.id === selected.id) run(entry.id);
+                    }}
                     aria-label={entry.label}
                     className={styles.chipInput}
                   />
@@ -65,33 +81,35 @@ export function ScenarioExplorer({ initialScenarioId }: Props) {
         ))}
       </fieldset>
 
-      <section className={styles.panel} aria-label="Selected scenario">
-        {/* Keyed by id so switching scenario starts a fresh form (and aborts any request in flight).
-            The scenario's name and details sit in the outcome column, so expected and actual
-            line up and the form starts high enough for its button to stay above the fold. */}
+      <section aria-label="Selected scenario" className={styles.scenario}>
+        {/* The form is exactly what the Get a quote page shows. The scenario's prose and the
+            request details sit below it, so the form reads as the real experience. */}
         <QuoteForm
-          key={selected.id}
+          key={`${selected.id}:${choice.run}`}
           scenario={selected.vendorScenario}
           skipClientValidation={selected.skipClientValidation}
           fetchImpl={selected.fetchImpl}
           initialValues={selected.initialValues}
-          showDiagnostics
-          outcomeHeader={
-            <>
-              <h2 className={styles.panelHeading}>{selected.label}</h2>
-              <dl className={styles.details}>
-                <div>
-                  <dt>What happens</dt>
-                  <dd>{selected.description}</dd>
-                </div>
-                <div>
-                  <dt>Expected outcome</dt>
-                  <dd data-testid="expected-outcome">{selected.expected}</dd>
-                </div>
-              </dl>
-            </>
-          }
+          onDiagnostics={setDiagnostics}
+          autoSubmit={choice.run > 0}
         />
+
+        <div className={styles.details} data-testid="scenario-details">
+          <h2 className={styles.heading} data-testid="scenario-title">
+            {selected.label}
+          </h2>
+          <dl className={styles.prose}>
+            <div>
+              <dt>What happens</dt>
+              <dd>{selected.description}</dd>
+            </div>
+            <div>
+              <dt>Expected outcome</dt>
+              <dd data-testid="expected-outcome">{selected.expected}</dd>
+            </div>
+          </dl>
+          {diagnostics && <Diagnostics {...diagnostics} />}
+        </div>
       </section>
     </div>
   );
