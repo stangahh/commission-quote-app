@@ -2,14 +2,10 @@ import "server-only";
 import { ZodError } from "zod";
 import { createClient, createConfig } from "@/generated/vendor/client";
 import { createQuote } from "@/generated/vendor/sdk.gen";
-import type { CreateQuoteData } from "@/generated/vendor/types.gen";
+import { zQuoteResponse } from "@/generated/vendor/zod.gen";
 import type { Quote } from "@/lib/quote-api";
 import type { QuoteInput } from "@/lib/quote-schema";
 import { loadVendorConfig, type VendorConfig } from "./config";
-
-// Compile-time contract check: our input schema must produce a valid vendor request body.
-const _contractCheck = (input: QuoteInput): CreateQuoteData["body"] => input;
-void _contractCheck;
 
 export type VendorFailureKind = "rejected" | "auth" | "unavailable" | "timeout" | "bad_response";
 
@@ -38,8 +34,8 @@ export async function requestQuote(
   const client = createClient(
     createConfig({
       baseUrl: config.baseUrl,
-      // Always parse and validate 2xx bodies as JSON. The default ('auto') returns
-      // a missing or non-JSON Content-Type as a raw stream/string, skipping validation.
+      // Always parse 2xx bodies as JSON. The default ('auto') returns a missing or
+      // non-JSON Content-Type as a raw stream/string, skipping the response validator.
       parseAs: "json",
       ...(deps.fetch ? { fetch: deps.fetch } : {}),
     }),
@@ -50,7 +46,11 @@ export async function requestQuote(
       await createQuote({
         client,
         auth: () => config.apiKey,
+        // Typed as the generated QuoteRequest, so tsc fails if QuoteInput drifts from the spec.
         body: input,
+        // Never follow redirects: fetch would resend the api-key header to the new origin.
+        // A redirect instead throws a TypeError with no response, which classify maps to "unavailable".
+        redirect: "error",
         // Fresh signal per attempt, so a retry gets its own full timeout.
         signal: AbortSignal.timeout(config.timeoutMs),
       }),
@@ -60,6 +60,7 @@ export async function requestQuote(
   // certainly did not process the request. We don't retry 500s or timeouts: the
   // POST isn't idempotent (the vendor may already have created a quote), and a
   // timeout has already spent the caller's time budget. 4xx won't change on retry.
+  // Worst case (e.g. two connects that hang until the timeout): 2 x VENDOR_TIMEOUT_MS + 200ms.
   const first = await attempt();
   if (!isRetryable(first)) return first;
   await sleep(retryDelayMs);
@@ -80,7 +81,9 @@ function classify({ data, error, response }: Attempt): VendorResult {
     // The request validator ran and failed, so nothing was sent. Our own schema
     // should have caught this first; if not, our rules have drifted from the vendor's.
     if (error instanceof ZodError) return fail("rejected");
-    return fail("unavailable"); // network error: DNS, refused, reset
+    // Network error (DNS, refused, reset) or a refused redirect. Both get the one
+    // retry; pointless for a redirect, but harmless and not worth a special case.
+    return fail("unavailable");
   }
 
   const status = response.status;
@@ -88,12 +91,14 @@ function classify({ data, error, response }: Attempt): VendorResult {
   if (status >= 500) return fail("unavailable", status);
   if (status >= 400) return fail("rejected", status);
 
-  // A 2xx is only a success if the body passed the response validator. A ZodError
-  // (schema mismatch) or SyntaxError (not JSON) lands in `error` with status 200.
-  if (error !== undefined || !data) return fail("bad_response", status);
-  // Copy only our contract fields, so extra vendor fields never reach the browser.
-  const { quoteId, commissionRate, totalCommission } = data;
-  return { ok: true, quote: { quoteId, commissionRate, totalCommission } };
+  // Validate here rather than trusting the generated client: it skips its response
+  // validator for a 204 or Content-Length: 0 and returns data = {}. When its validator
+  // does run and fail (ZodError, or SyntaxError for non-JSON), `data` is undefined, so
+  // this rejects that too. Parsing also strips extra vendor fields before they reach
+  // the browser.
+  const parsed = zQuoteResponse.safeParse(data);
+  if (!parsed.success) return fail("bad_response", status);
+  return { ok: true, quote: parsed.data };
 }
 
 function fail(kind: VendorFailureKind, status?: number): VendorResult {

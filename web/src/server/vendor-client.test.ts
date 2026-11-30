@@ -12,6 +12,7 @@ type StubResponse = {
   status: number;
   body?: unknown; // objects are sent as JSON, strings as-is
   contentType?: string | null; // null sends no Content-Type
+  headers?: Record<string, string>;
   delayMs?: number;
 };
 
@@ -41,6 +42,7 @@ beforeAll(async () => {
         const payload = typeof next.body === "string" ? next.body : JSON.stringify(next.body ?? "");
         const contentType = next.contentType === undefined ? "application/json" : next.contentType;
         if (contentType) res.setHeader("Content-Type", contentType);
+        for (const [name, value] of Object.entries(next.headers ?? {})) res.setHeader(name, value);
         res.writeHead(next.status).end(payload);
       };
       if (next.delayMs) setTimeout(send, next.delayMs);
@@ -163,5 +165,35 @@ describe("requestQuote", () => {
     queue = [response];
     await expect(call()).resolves.toEqual({ ok: false, kind: "bad_response", status: 200 });
     expect(calls).toHaveLength(1);
+  });
+
+  // The generated client skips its response validator for these and returns data = {}.
+  it.each<[string, StubResponse, number]>([
+    ["a 204", { status: 204, body: "" }, 204],
+    ["a 200 with an empty body and Content-Length: 0", { status: 200, body: "", headers: { "Content-Length": "0" } }, 200],
+  ])("returns bad_response for %s", async (_label, response, status) => {
+    queue = [response];
+    await expect(call()).resolves.toEqual({ ok: false, kind: "bad_response", status });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("does not follow a redirect, so the api-key never reaches another origin", async () => {
+    const otherCalls: IncomingHttpHeaders[] = [];
+    const other = createServer((req, res) => {
+      otherCalls.push(req.headers);
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(quote));
+    });
+    await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+    const otherUrl = `http://127.0.0.1:${(other.address() as AddressInfo).port}/quotes`;
+    try {
+      queue = [{ status: 302, body: "", headers: { Location: otherUrl } }];
+      // A refused redirect is a network error: unavailable, retried once.
+      await expect(call()).resolves.toEqual({ ok: false, kind: "unavailable" });
+      expect(calls).toHaveLength(2);
+      expect(otherCalls).toHaveLength(0);
+    } finally {
+      other.closeAllConnections();
+      await new Promise((resolve) => other.close(resolve));
+    }
   });
 });

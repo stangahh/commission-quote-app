@@ -9,8 +9,6 @@ const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: root,
   turbopack: { root },
-  cacheComponents: true,
-  partialPrefetching: true,
 };
 
 export default nextConfig;
