@@ -68,9 +68,9 @@ export function ScenarioExplorer({ initialScenarioId }: Props) {
       </fieldset>
 
       <section className={styles.panel} aria-label="Selected scenario">
-        <h2 className={styles.panelHeading}>{selected.label}</h2>
         {/* Keyed by id so switching scenario starts a fresh form (and aborts any request in flight).
-            The scenario details sit in the outcome column, so expected and actual line up. */}
+            The scenario's name and details sit in the outcome column, so expected and actual
+            line up and the form starts high enough for its button to stay above the fold. */}
         <QuoteForm
           key={selected.id}
           scenario={selected.vendorScenario}
@@ -79,16 +79,19 @@ export function ScenarioExplorer({ initialScenarioId }: Props) {
           initialValues={selected.initialValues}
           showDiagnostics
           outcomeHeader={
-            <dl className={styles.details}>
-              <div>
-                <dt>What happens</dt>
-                <dd>{selected.description}</dd>
-              </div>
-              <div>
-                <dt>Expected outcome</dt>
-                <dd data-testid="expected-outcome">{selected.expected}</dd>
-              </div>
-            </dl>
+            <>
+              <h2 className={styles.panelHeading}>{selected.label}</h2>
+              <dl className={styles.details}>
+                <div>
+                  <dt>What happens</dt>
+                  <dd>{selected.description}</dd>
+                </div>
+                <div>
+                  <dt>Expected outcome</dt>
+                  <dd data-testid="expected-outcome">{selected.expected}</dd>
+                </div>
+              </dl>
+            </>
           }
         />
       </section>
