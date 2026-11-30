@@ -9,6 +9,8 @@ describe('loadConfig', () => {
       upstreamUrl: 'http://localhost:9000',
       failureRate: 0.2,
       latencyMsMax: 0,
+      scenarioSlowMs: 1500,
+      scenarioTimeoutMs: 10000,
       port: 8081,
     });
   });
@@ -19,8 +21,12 @@ describe('loadConfig', () => {
       UPSTREAM_URL: 'http://specmatic:9000',
       FAILURE_RATE: '0',
       LATENCY_MS_MAX: '250',
+      SCENARIO_SLOW_MS: '20',
+      SCENARIO_TIMEOUT_MS: '0',
       PORT: '9999',
     });
+    assert.equal(config.scenarioSlowMs, 20);
+    assert.equal(config.scenarioTimeoutMs, 0);
     assert.equal(config.upstreamUrl, 'http://specmatic:9000');
     assert.equal(config.failureRate, 0);
     assert.equal(config.latencyMsMax, 250);
@@ -41,6 +47,14 @@ describe('loadConfig', () => {
   it('rejects a non-integer or negative LATENCY_MS_MAX', () => {
     assert.throws(() => loadConfig({ VENDOR_API_KEY: 'k', LATENCY_MS_MAX: '1.5' }), /LATENCY_MS_MAX/);
     assert.throws(() => loadConfig({ VENDOR_API_KEY: 'k', LATENCY_MS_MAX: '-1' }), /LATENCY_MS_MAX/);
+  });
+
+  it('rejects a non-integer, negative or non-numeric SCENARIO_SLOW_MS or SCENARIO_TIMEOUT_MS', () => {
+    for (const name of ['SCENARIO_SLOW_MS', 'SCENARIO_TIMEOUT_MS']) {
+      for (const raw of ['1.5', '-1', 'abc']) {
+        assert.throws(() => loadConfig({ VENDOR_API_KEY: 'k', [name]: raw }), new RegExp(name), `${name}=${raw}`);
+      }
+    }
   });
 
   it('rejects an invalid UPSTREAM_URL or PORT', () => {

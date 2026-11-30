@@ -1,13 +1,14 @@
 import http from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { SCENARIO_HEADER, createScenarioResolver, isScenario, type ScenarioTimings } from './scenarios.ts';
 
 export type EdgeConfig = {
   apiKey: string;
   upstreamUrl: string;
   failureRate: number;
   latencyMsMax: number;
-};
+} & ScenarioTimings;
 
 // Placeholder origin for parsing request targets. Only origin-form targets ("/path?query")
 // resolve to it; absolute-form ("http://other/x") and protocol-relative ("//other/x") targets
@@ -54,6 +55,8 @@ function forwardableHeaders(headers: http.IncomingHttpHeaders): http.OutgoingHtt
     if (value === undefined) continue;
     // Node sets host for the upstream itself.
     if (name === 'host' || HOP_BY_HOP.has(name) || name.startsWith('proxy-') || named.has(name)) continue;
+    // The scenario header is for this mock only; the upstream never needs to see it.
+    if (name === SCENARIO_HEADER) continue;
     // api-key is deliberately kept: the Specmatic mock enforces the spec's security scheme,
     // so the header must be present upstream. The target host is fixed, so it only goes there.
     out[name] = value;
@@ -61,8 +64,33 @@ function forwardableHeaders(headers: http.IncomingHttpHeaders): http.OutgoingHtt
   return out;
 }
 
+function sendEmpty(res: http.ServerResponse, status: number): void {
+  res.writeHead(status);
+  res.end();
+}
+
+// Waits `ms`, resolving false early if the client goes away first (the response closes
+// before it was ended), so the caller can skip proxying and never write to a dead socket.
+async function waitWhileConnected(res: http.ServerResponse, ms: number): Promise<boolean> {
+  if (res.closed) return false;
+  const aborted = new AbortController();
+  const onClose = (): void => {
+    if (!res.writableEnded) aborted.abort();
+  };
+  res.on('close', onClose);
+  try {
+    await sleep(ms, undefined, { signal: aborted.signal });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    res.off('close', onClose);
+  }
+}
+
 export function createEdge(config: EdgeConfig, random: () => number = Math.random): http.Server {
   const expectedKey = Buffer.from(config.apiKey);
+  const resolveScenario = createScenarioResolver(config);
 
   async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const raw = req.url ?? '/';
@@ -86,21 +114,46 @@ export function createEdge(config: EdgeConfig, random: () => number = Math.rando
       return;
     }
 
-    if (!hasValidKey(req.headers['api-key'], expectedKey)) {
+    const scenario = req.headers[SCENARIO_HEADER];
+    if (scenario !== undefined && !isScenario(scenario)) {
+      req.resume();
+      sendError(res, 400, 'INVALID_REQUEST', `Unknown ${SCENARIO_HEADER} "${String(scenario)}"`);
+      return;
+    }
+
+    // The unauthorized scenario answers exactly as a bad key would, even with a good one.
+    if (scenario === 'unauthorized' || !hasValidKey(req.headers['api-key'], expectedKey)) {
       // Drain the unread body so the keep-alive socket stays usable.
       req.resume();
       sendError(res, 401, 'UNAUTHORIZED', 'Missing or invalid api-key header');
       return;
     }
 
-    if (config.latencyMsMax > 0) {
-      await sleep(Math.floor(random() * config.latencyMsMax));
-    }
+    if (scenario !== undefined) {
+      // Scenario requests are deterministic: no random latency and no random failure.
+      const requestId = req.headers['x-request-id'];
+      const decision = resolveScenario(scenario, typeof requestId === 'string' ? requestId : undefined);
+      if (decision.kind === 'respond') {
+        req.resume();
+        if (decision.body === undefined) sendEmpty(res, decision.status);
+        else sendJson(res, decision.status, decision.body);
+        return;
+      }
+      if (decision.delayMs > 0 && !(await waitWhileConnected(res, decision.delayMs))) {
+        // The client gave up while we waited (the timeout scenario): don't proxy.
+        req.resume();
+        return;
+      }
+    } else {
+      if (config.latencyMsMax > 0) {
+        await sleep(Math.floor(random() * config.latencyMsMax));
+      }
 
-    if (random() < config.failureRate) {
-      req.resume();
-      sendError(res, 503, 'SERVICE_UNAVAILABLE', 'Simulated vendor outage, please retry');
-      return;
+      if (random() < config.failureRate) {
+        req.resume();
+        sendError(res, 503, 'SERVICE_UNAVAILABLE', 'Simulated vendor outage, please retry');
+        return;
+      }
     }
 
     // Start from the configured upstream and set only path and query, so the request can never

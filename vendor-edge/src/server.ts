@@ -13,6 +13,8 @@ server.listen(config.port, () => {
       upstreamUrl: config.upstreamUrl,
       failureRate: config.failureRate,
       latencyMsMax: config.latencyMsMax,
+      scenarioSlowMs: config.scenarioSlowMs,
+      scenarioTimeoutMs: config.scenarioTimeoutMs,
     }),
   );
 });

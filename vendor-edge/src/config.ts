@@ -14,6 +14,14 @@ function readNumber(env: Env, name: string, fallback: number): number {
   return value;
 }
 
+function readNonNegativeInt(env: Env, name: string, fallback: number): number {
+  const value = readNumber(env, name, fallback);
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`${name} must be a non-negative integer, got ${value}`);
+  }
+  return value;
+}
+
 export function loadConfig(env: Env = process.env): Config {
   const apiKey = env.VENDOR_API_KEY ?? '';
   if (apiKey === '') {
@@ -41,10 +49,13 @@ export function loadConfig(env: Env = process.env): Config {
     throw new Error(`LATENCY_MS_MAX must be a non-negative integer, got ${latencyMsMax}`);
   }
 
+  const scenarioSlowMs = readNonNegativeInt(env, 'SCENARIO_SLOW_MS', 1500);
+  const scenarioTimeoutMs = readNonNegativeInt(env, 'SCENARIO_TIMEOUT_MS', 10000);
+
   const port = readNumber(env, 'PORT', 8081);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error(`PORT must be an integer between 0 and 65535, got ${port}`);
   }
 
-  return { apiKey, upstreamUrl, failureRate, latencyMsMax, port };
+  return { apiKey, upstreamUrl, failureRate, latencyMsMax, scenarioSlowMs, scenarioTimeoutMs, port };
 }

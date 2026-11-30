@@ -8,6 +8,9 @@ import { createEdge, type EdgeConfig } from '../src/edge.ts';
 type Seen = { method?: string; url?: string; headers: http.IncomingHttpHeaders; body: string };
 
 const API_KEY = 'test-key-123';
+// Small scenario delays keep the suite fast while still being measurable.
+const SLOW_MS = 40;
+const TIMEOUT_MS = 150;
 const servers: http.Server[] = [];
 let upstreamUrl = '';
 let lastSeen: Seen | undefined;
@@ -28,7 +31,15 @@ function listen(server: http.Server): Promise<string> {
 }
 
 async function startEdge(overrides: Partial<EdgeConfig> = {}, random = () => 0.5): Promise<string> {
-  const config: EdgeConfig = { apiKey: API_KEY, upstreamUrl, failureRate: 0, latencyMsMax: 0, ...overrides };
+  const config: EdgeConfig = {
+    apiKey: API_KEY,
+    upstreamUrl,
+    failureRate: 0,
+    latencyMsMax: 0,
+    scenarioSlowMs: SLOW_MS,
+    scenarioTimeoutMs: TIMEOUT_MS,
+    ...overrides,
+  };
   return listen(createEdge(config, random));
 }
 
@@ -230,5 +241,158 @@ describe('vendor-edge', () => {
     assert.equal(lastSeen.headers['x-kept'], 'keep-me');
     assert.equal(lastSeen.headers['api-key'], API_KEY);
     assert.equal(lastSeen.headers.host, new URL(upstreamUrl).host);
+  });
+
+  describe('x-mock-scenario', () => {
+    function scenario(edge: string, name: string, extra: Record<string, string> = {}): Promise<Response> {
+      return postQuotes(edge, { 'api-key': API_KEY, 'x-mock-scenario': name, ...extra });
+    }
+
+    const canned: [string, number, unknown][] = [
+      ['unavailable', 503, { code: 'SERVICE_UNAVAILABLE', message: 'Simulated vendor outage, please retry' }],
+      ['server-error', 500, { code: 'INTERNAL_ERROR', message: 'Simulated vendor internal error' }],
+      ['unauthorized', 401, { code: 'UNAUTHORIZED', message: 'Missing or invalid api-key header' }],
+      ['rejected', 400, { code: 'INVALID_REQUEST', message: 'Simulated vendor validation failure' }],
+      ['bad-response', 200, { quoteId: 'not-a-uuid', commissionRate: 'high' }],
+    ];
+    for (const [name, status, body] of canned) {
+      it(`${name} returns ${status} without touching the upstream`, async () => {
+        const edge = await startEdge();
+        resetSeen();
+        const res = await scenario(edge, name);
+        assert.equal(res.status, status);
+        assert.match(res.headers.get('content-type') ?? '', /application\/json/);
+        assert.deepEqual(await res.json(), body);
+        assert.equal(lastSeen, undefined);
+      });
+    }
+
+    it('unavailable returns 503 every time', async () => {
+      const edge = await startEdge();
+      for (let i = 0; i < 3; i++) {
+        const res = await scenario(edge, 'unavailable', { 'x-request-id': 'same' });
+        await res.arrayBuffer();
+        assert.equal(res.status, 503);
+      }
+    });
+
+    it('empty-response returns 204 with no body', async () => {
+      const edge = await startEdge();
+      const res = await scenario(edge, 'empty-response');
+      assert.equal(res.status, 204);
+      assert.equal(await res.text(), '');
+    });
+
+    it('slow waits SCENARIO_SLOW_MS then proxies, without forwarding the scenario header', async () => {
+      const edge = await startEdge();
+      resetSeen();
+      const started = performance.now();
+      const res = await scenario(edge, 'slow');
+      assert.equal(res.status, 201);
+      assert.deepEqual(await res.json(), { id: 'q-1' });
+      assert.ok(performance.now() - started >= SLOW_MS - 5, `expected about ${SLOW_MS}ms of delay`);
+      assert.ok(lastSeen);
+      assert.equal(lastSeen.headers['x-mock-scenario'], undefined);
+    });
+
+    it('timeout waits SCENARIO_TIMEOUT_MS then proxies', async () => {
+      const edge = await startEdge();
+      const started = performance.now();
+      const res = await scenario(edge, 'timeout');
+      assert.equal(res.status, 201);
+      assert.deepEqual(await res.json(), { id: 'q-1' });
+      assert.ok(performance.now() - started >= TIMEOUT_MS - 5, `expected about ${TIMEOUT_MS}ms of delay`);
+    });
+
+    it('timeout sends nothing upstream when the client disconnects while waiting', async () => {
+      const edge = await startEdge();
+      resetSeen();
+      const { hostname, port } = new URL(edge);
+      const request = [
+        'POST /quotes HTTP/1.1',
+        'Host: edge',
+        `api-key: ${API_KEY}`,
+        'x-mock-scenario: timeout',
+        'Content-Length: 0',
+        '',
+        '',
+      ].join('\r\n');
+      await new Promise<void>((resolve, reject) => {
+        const socket = net.connect(Number(port), hostname, () => {
+          socket.write(request);
+          setTimeout(() => {
+            socket.destroy();
+            resolve();
+          }, 20);
+        });
+        socket.on('error', reject);
+      });
+      await new Promise((resolve) => setTimeout(resolve, TIMEOUT_MS + 100));
+      assert.equal(lastSeen, undefined, 'upstream must receive nothing');
+
+      const health = await fetch(`${edge}/healthz`);
+      assert.equal(health.status, 200);
+    });
+
+    it('flaky-once fails the first attempt per x-request-id and proxies the retry', async () => {
+      const edge = await startEdge();
+      const first = await scenario(edge, 'flaky-once', { 'x-request-id': 'req-a' });
+      assert.equal(first.status, 503);
+      assert.deepEqual(await first.json(), {
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'Simulated vendor outage, please retry',
+      });
+
+      const retry = await scenario(edge, 'flaky-once', { 'x-request-id': 'req-a' });
+      assert.equal(retry.status, 201);
+      assert.deepEqual(await retry.json(), { id: 'q-1' });
+
+      const other = await scenario(edge, 'flaky-once', { 'x-request-id': 'req-b' });
+      await other.arrayBuffer();
+      assert.equal(other.status, 503);
+
+      // The id is forgotten after its retry, so a third use starts the cycle again.
+      const again = await scenario(edge, 'flaky-once', { 'x-request-id': 'req-a' });
+      await again.arrayBuffer();
+      assert.equal(again.status, 503);
+    });
+
+    it('flaky-once without x-request-id returns 400', async () => {
+      const edge = await startEdge();
+      const res = await scenario(edge, 'flaky-once');
+      assert.equal(res.status, 400);
+      assert.equal(((await res.json()) as { code: string }).code, 'INVALID_REQUEST');
+    });
+
+    it('returns 400 for an unknown scenario', async () => {
+      const edge = await startEdge();
+      resetSeen();
+      const res = await scenario(edge, 'explode');
+      assert.equal(res.status, 400);
+      assert.deepEqual(await res.json(), {
+        code: 'INVALID_REQUEST',
+        message: 'Unknown x-mock-scenario "explode"',
+      });
+      assert.equal(lastSeen, undefined);
+    });
+
+    it('still requires a valid key for every other scenario', async () => {
+      const edge = await startEdge();
+      for (const name of ['slow', 'flaky-once', 'unavailable', 'server-error', 'rejected', 'bad-response', 'empty-response', 'timeout']) {
+        const res = await postQuotes(edge, { 'api-key': 'wrong', 'x-mock-scenario': name, 'x-request-id': 'k' });
+        assert.equal(res.status, 401, name);
+        assert.equal(((await res.json()) as { code: string }).code, 'UNAUTHORIZED', name);
+      }
+    });
+
+    it('skips random latency and random failure', async () => {
+      // failureRate 1 would fail every plain request, and latencyMsMax would add up to 10s.
+      const edge = await startEdge({ failureRate: 1, latencyMsMax: 10_000 }, () => 0.99);
+      const started = performance.now();
+      const res = await scenario(edge, 'slow');
+      assert.equal(res.status, 201, 'proxied success (the stub upstream answers 201)');
+      await res.arrayBuffer();
+      assert.ok(performance.now() - started < 2000, 'random latency must be skipped');
+    });
   });
 });
