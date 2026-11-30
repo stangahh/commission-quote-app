@@ -73,17 +73,30 @@ describe("QuoteForm", () => {
     expect(mockFetchQuote).not.toHaveBeenCalled();
   });
 
-  it("validates a field on blur once the user has entered something", async () => {
+  it("does not validate before the first submit", async () => {
     const { user, amount } = setup();
 
     await user.type(amount, "abc");
     await user.tab();
 
+    expect(screen.queryByText("Loan amount must be a number")).not.toBeInTheDocument();
+    expect(amount).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("revalidates a field showing an error as the user fixes it", async () => {
+    const { user, amount, submit, fill } = setup();
+
+    await fill({ loanAmount: "abc" });
+    await user.click(submit);
     expect(screen.getByText("Loan amount must be a number")).toBeInTheDocument();
 
     await user.clear(amount);
+    expect(screen.getByText("Enter a loan amount")).toBeInTheDocument();
+
     await user.type(amount, "1000");
-    expect(screen.queryByText("Loan amount must be a number")).not.toBeInTheDocument();
+    expect(screen.queryByText("Enter a loan amount")).not.toBeInTheDocument();
+    expect(amount).not.toHaveAttribute("aria-invalid");
+    expect(amount).toHaveAccessibleDescription("In AUD, up to $10,000,000");
   });
 
   it("parses a formatted amount like $250,000", async () => {
@@ -149,7 +162,26 @@ describe("QuoteForm", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("keeps the result but clears a request error when a field is edited", async () => {
+  it("keeps the result but marks it out of date when a field is edited", async () => {
+    mockFetchQuote.mockResolvedValue({ ok: true, quote: QUOTE });
+    const { user, amount, submit, fill } = setup();
+
+    await fill();
+    await user.click(submit);
+    await screen.findByText("$6,875.00");
+    expect(screen.queryByText(/The details have changed/)).not.toBeInTheDocument();
+
+    await user.type(amount, "0");
+
+    expect(screen.getByText("$6,875.00")).toBeInTheDocument();
+    expect(screen.getByText(/The details have changed/)).toBeInTheDocument();
+
+    await user.click(submit);
+    await screen.findByText("$6,875.00");
+    expect(screen.queryByText(/The details have changed/)).not.toBeInTheDocument();
+  });
+
+  it("does not show the old quote when a resubmit fails", async () => {
     mockFetchQuote
       .mockResolvedValueOnce({ ok: true, quote: QUOTE })
       .mockResolvedValueOnce({ ok: false, message: "Service unavailable." });
@@ -158,13 +190,25 @@ describe("QuoteForm", () => {
     await fill();
     await user.click(submit);
     await screen.findByText("$6,875.00");
+
+    await user.type(amount, "0");
+    await user.click(submit);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Service unavailable.");
+    expect(screen.queryByRole("heading", { name: "Your quote" })).not.toBeInTheDocument();
+  });
+
+  it("clears a request error when a field is edited", async () => {
+    mockFetchQuote.mockResolvedValue({ ok: false, message: "Service unavailable." });
+    const { user, amount, submit, fill } = setup();
+
+    await fill();
     await user.click(submit);
     await screen.findByRole("alert");
 
     await user.type(amount, "0");
 
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.getByText("$6,875.00")).toBeInTheDocument();
   });
 
   it("maps server field errors onto the fields", async () => {
