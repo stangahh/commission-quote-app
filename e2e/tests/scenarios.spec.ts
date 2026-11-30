@@ -1,17 +1,18 @@
 import type { Page } from "@playwright/test";
-// Imported straight from the app, so the table can't drift from what the page shows. They
-// pull in only plain modules (the catalogue, messages, zod), no React.
+// Imported straight from the app, so the table can't drift from what the page shows. Only
+// plain modules (the catalogue, zod), no React.
 import {
   DEFAULT_SCENARIO_ID,
   SCENARIO_CATALOGUE,
   type ScenarioEntry,
 } from "../../web/src/components/scenario-catalogue";
-import { MESSAGES } from "../../web/src/lib/messages";
 import {
-  BAND_QUOTES,
   expect,
+  expectQuote,
+  form,
   gotoHydrated,
   holdQuoteRequests,
+  MESSAGES,
   QUOTES_PATH,
   readClipboard,
   recordQuoteRequests,
@@ -20,32 +21,24 @@ import {
 } from "./support";
 
 // Every entry on /scenarios, generated from the catalogue: press its chip, which runs the
-// scenario, and check the outcome the entry promises. The keyLeakGuard fixture (support.ts) also checks every
-// response the page receives for the vendor key.
+// scenario, and check the outcome the entry promises. The keyLeakGuard fixture (support.ts)
+// also checks every response the page receives for the vendor key.
 
 // web's VENDOR_TIMEOUT_MS in compose (3s by default).
 const VENDOR_TIMEOUT_MS = Number(process.env.VENDOR_TIMEOUT_MS ?? 3000);
 
+const regionOf = (page: Page) => page.getByRole("region", { name: "Selected scenario" });
+
 function panel(page: Page) {
-  const region = page.getByRole("region", { name: "Selected scenario" });
-  const result = region.getByRole("region", { name: "Your quote", exact: true });
+  const region = regionOf(page);
   return {
+    ...form(region),
     region,
     heading: region.getByTestId("scenario-title"),
     details: region.getByTestId("scenario-details"),
-    form: region.locator("form"),
     chip: (entry: ScenarioEntry) => page.getByRole("radio", { name: entry.label, exact: true }),
     expected: region.getByTestId("expected-outcome"),
     diagnostics: region.getByTestId("diagnostics"),
-    amount: region.getByLabel("Loan amount"),
-    term: region.getByLabel("Loan term (months)"),
-    band: region.getByLabel("Risk band"),
-    submit: region.getByRole("button", { name: "Generate Quote" }),
-    loading: region.getByRole("button", { name: "Generating…" }),
-    generating: region.getByText("Generating your quote…", { exact: true }),
-    alert: region.getByRole("alert"),
-    result,
-    total: result.getByRole("definition").nth(2),
   };
 }
 
@@ -59,13 +52,6 @@ async function expectSelected(page: Page, entry: ScenarioEntry) {
   await expect(page.getByRole("radio", { name: entry.label, exact: true })).toBeChecked();
   await expect(p.heading).toHaveText(entry.label);
   await expect(p.expected).toHaveText(entry.expected);
-}
-
-async function expectQuote(page: Page, band: Band) {
-  const { result, total } = panel(page);
-  await expect(result.getByRole("heading", { name: "Your quote", exact: true })).toBeVisible();
-  await expect(result.getByRole("definition").nth(1)).toHaveText(BAND_QUOTES[band].rateText);
-  await expect(total).toHaveText(BAND_QUOTES[band].totalText);
 }
 
 /** The alert shows exactly this message, with a Try again button, and no quote. */
@@ -118,7 +104,7 @@ async function triggerAndCheck(page: Page, entry: ScenarioEntry, trigger: () => 
         await expectAlert(page, entry.expectedMessage);
       } else {
         expect(status).toBe(200);
-        await expectQuote(page, entry.initialValues.riskBand as Band);
+        await expectQuote(regionOf(page), entry.initialValues.riskBand as Band);
         await expect(p.alert).toHaveCount(0);
       }
       await expectAttempts(page, entry);
@@ -214,37 +200,24 @@ test.describe("each scenario, run by pressing its chip", () => {
 });
 
 test.describe("deep links", () => {
-  for (const entry of SCENARIO_CATALOGUE) {
-    test(`?scenario=${entry.id} selects it`, async ({ page }) => {
-      await gotoHydrated(page, `/scenarios?scenario=${entry.id}`);
-      await expectSelected(page, entry);
-    });
-  }
-
-  test("loading a deep link sends no request until a chip is pressed", async ({ page }) => {
-    const entry = SCENARIO_CATALOGUE.find((e) => e.id === "unavailable")!;
+  test("a deep link selects its scenario and sends nothing; Generate Quote then runs it (flaky-once)", async ({
+    page,
+  }) => {
+    const entry = SCENARIO_CATALOGUE.find((e) => e.id === "flaky-once")!;
     const requests = recordQuoteRequests(page);
     await gotoHydrated(page, `/scenarios?scenario=${entry.id}`);
     await page.waitForLoadState("networkidle");
     const p = panel(page);
 
-    // The prefilled form, idle.
+    // The prefilled form, idle: a deep link does not run the scenario.
     await expectSelected(page, entry);
     await expect(p.amount).toHaveValue(entry.initialValues.loanAmount);
-    await expect(p.region.getByText("Your quote will appear here.", { exact: true })).toBeVisible();
-    await expect(p.submit).toBeEnabled();
+    await expect(p.idle).toBeVisible();
     await expect(p.alert).toHaveCount(0);
     await expect(p.diagnostics).toHaveCount(0);
     expect(requests).toEqual([]);
 
-    await triggerAndCheck(page, entry, () => p.chip(entry).click());
-  });
-
-  test("a deep-linked scenario still runs by hand with Generate Quote (flaky-once)", async ({ page }) => {
-    const entry = SCENARIO_CATALOGUE.find((e) => e.id === "flaky-once")!;
-    await gotoHydrated(page, `/scenarios?scenario=${entry.id}`);
-    await expectSelected(page, entry);
-    await triggerAndCheck(page, entry, () => panel(page).submit.click());
+    await triggerAndCheck(page, entry, () => p.submit.click());
   });
 
   test("an unknown id falls back to the default", async ({ page }) => {
@@ -262,7 +235,7 @@ test("pressing the selected chip again re-runs it (flaky-once)", async ({ page }
   const first = page.waitForResponse(`**${QUOTES_PATH}`);
   await p.chip(entry).click(); // already selected by the deep link
   expect((await first).status()).toBe(200);
-  await expectQuote(page, "MEDIUM");
+  await expectQuote(regionOf(page), "MEDIUM");
   await expectAttempts(page, entry);
   const firstRef = await p.diagnostics.locator("code").textContent();
   expect(requests).toEqual(["POST"]);
@@ -270,7 +243,7 @@ test("pressing the selected chip again re-runs it (flaky-once)", async ({ page }
   const second = page.waitForResponse(`**${QUOTES_PATH}`);
   await p.chip(entry).click(); // still selected
   expect((await second).status()).toBe(200);
-  await expectQuote(page, "MEDIUM");
+  await expectQuote(regionOf(page), "MEDIUM");
   await expectAttempts(page, entry);
   // A fresh request, so a fresh reference.
   await expect(p.diagnostics.locator("code")).not.toHaveText(firstRef!);
@@ -300,7 +273,7 @@ test.describe("page structure", () => {
     await gotoHydrated(page, "/scenarios?scenario=rejected");
     const p = panel(page);
     await p.chip(entry).click();
-    await expectQuote(page, "MEDIUM");
+    await expectQuote(regionOf(page), "MEDIUM");
     await expect(p.diagnostics).toBeVisible();
 
     // Below in the DOM...
@@ -334,7 +307,7 @@ test.describe("page structure", () => {
     await gotoHydrated(page, "/scenarios");
     const p = panel(page);
     await p.chip(entry).click();
-    await expectQuote(page, "HIGH");
+    await expectQuote(regionOf(page), "HIGH");
 
     await expect(p.details.getByTestId("diagnostics")).toContainText(/Reference: [0-9a-f-]{36}/);
     const reference = (await p.diagnostics.locator("code").textContent())!;
@@ -382,7 +355,7 @@ test.describe("layout at 1280x720", () => {
     await expect(p.chip(entry)).toBeInViewport({ ratio: 1 });
     await expect(p.submit).toBeInViewport({ ratio: 1 });
     await p.chip(entry).click(); // runs the scenario; no Generate Quote needed
-    await expectQuote(page, "MEDIUM");
+    await expectQuote(regionOf(page), "MEDIUM");
 
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
     await expect(picker).toBeInViewport({ ratio: 1 });

@@ -1,8 +1,15 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { test as base, expect, type APIResponse, type Page } from "@playwright/test";
+import { test as base, expect, type APIRequestContext, type APIResponse, type Locator, type Page } from "@playwright/test";
+// Imported straight from the app so the strings can't drift. A plain module, no React.
+import { MESSAGES } from "../../web/src/lib/messages";
 
 // Shared helpers and fixtures for the specs.
+
+export { MESSAGES };
+
+/** The stale note QuoteResult shows once the form is edited after a result (not in MESSAGES). */
+export const STALE_NOTE = "The details have changed. Generate a new quote to see the updated figures.";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -18,6 +25,47 @@ export const BAND_QUOTES = {
 export type Band = keyof typeof BAND_QUOTES;
 
 export const QUOTES_PATH = "/api/quotes";
+
+const BAND_LABELS: Record<Band, string> = { LOW: "Low", MEDIUM: "Medium", HIGH: "High" };
+
+/**
+ * The quote form and its outcome inside `root`: `page.getByRole("main")` on /, or the
+ * "Selected scenario" region on /scenarios. Both render the same components.
+ */
+export function form(root: Locator) {
+  const result = root.getByRole("region", { name: "Your quote", exact: true });
+  return {
+    form: root.locator("form"),
+    amount: root.getByLabel("Loan amount"),
+    term: root.getByLabel("Loan term (months)"),
+    band: root.getByLabel("Risk band"),
+    submit: root.getByRole("button", { name: "Generate Quote" }),
+    loading: root.getByRole("button", { name: "Generating…" }),
+    idle: root.getByText("Your quote will appear here.", { exact: true }),
+    generating: root.getByText("Generating your quote…", { exact: true }),
+    result,
+    total: result.getByRole("definition").nth(2),
+    // Scoped to root: Next's route announcer is also a page-level role="alert".
+    alert: root.getByRole("alert"),
+  };
+}
+
+export async function fillForm(f: ReturnType<typeof form>, amount: string, term: string, band: Band | "") {
+  await f.amount.fill(amount);
+  await f.term.fill(term);
+  await f.band.selectOption(band === "" ? "" : BAND_LABELS[band]);
+}
+
+/** The quote region shows a Quote ID and the band's canned rate and total. */
+export async function expectQuote(root: Locator, band: Band) {
+  const { result } = form(root);
+  const values = result.getByRole("definition");
+  await expect(result.getByRole("heading", { name: "Your quote", exact: true })).toBeVisible();
+  await expect(result.getByRole("term")).toHaveText(["Quote ID", "Commission rate", "Total commission"]);
+  await expect(values.nth(0).locator("code")).toHaveText(UUID);
+  await expect(values.nth(1)).toHaveText(BAND_QUOTES[band].rateText);
+  await expect(values.nth(2)).toHaveText(BAND_QUOTES[band].totalText);
+}
 
 /** The key web sends and vendor-edge checks. run.sh exports it; otherwise read from ../.env. */
 export function vendorApiKey(): string {
@@ -49,6 +97,22 @@ export function expectNoKeyLeak(
 export async function expectApiNoKeyLeak(res: APIResponse, apiKey?: string) {
   expectNoKeyLeak(res.url(), res.headers(), await res.text(), apiKey);
 }
+
+/**
+ * API tests: `api.post` is request.post, and every response is checked for the vendor key
+ * (the API counterpart of keyLeakGuard).
+ */
+export const apiTest = base.extend<{ api: { post: APIRequestContext["post"] } }>({
+  api: async ({ request }, use) => {
+    await use({
+      post: async (url, options) => {
+        const res = await request.post(url, options);
+        await expectApiNoKeyLeak(res);
+        return res;
+      },
+    });
+  },
+});
 
 /**
  * Navigates and waits until React has hydrated the form, so a click or submit can't land

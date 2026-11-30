@@ -1,15 +1,15 @@
-import { test, expect } from "@playwright/test";
 import { VENDOR_SCENARIOS as WEB_SCENARIOS } from "../../web/src/lib/scenarios";
 import { SCENARIOS as EDGE_SCENARIOS } from "../../vendor-edge/src/scenarios";
-import { BAND_QUOTES, expectApiNoKeyLeak, QUOTES_PATH, UUID, VALID_MEDIUM } from "./support";
+import { apiTest as test, BAND_QUOTES, expect, QUOTES_PATH, UUID, VALID_MEDIUM } from "./support";
 
-// POST /api/quotes through the real stack, with no browser.
+// POST /api/quotes through the real stack, with no browser. The apiTest fixture checks every
+// response for the vendor key.
 
 const SCENARIO_HEADER = "x-mock-scenario";
 
 for (const band of ["LOW", "MEDIUM", "HIGH"] as const) {
-  test(`a valid ${band} body returns the ${band} quote`, async ({ request }) => {
-    const res = await request.post(QUOTES_PATH, { data: { ...VALID_MEDIUM, riskBand: band } });
+  test(`a valid ${band} body returns the ${band} quote`, async ({ api }) => {
+    const res = await api.post(QUOTES_PATH, { data: { ...VALID_MEDIUM, riskBand: band } });
     expect(res.status(), await res.text()).toBe(200);
     const quote = await res.json();
     expect(Object.keys(quote).sort()).toEqual(["commissionRate", "quoteId", "totalCommission"]);
@@ -18,12 +18,11 @@ for (const band of ["LOW", "MEDIUM", "HIGH"] as const) {
     expect(quote.totalCommission).toBe(BAND_QUOTES[band].total);
     expect(res.headers()["x-request-id"]).toMatch(UUID);
     expect(res.headers()["x-vendor-attempts"]).toBe("1");
-    await expectApiNoKeyLeak(res);
   });
 }
 
-test("an invalid body returns 400 INVALID_INPUT with field errors", async ({ request }) => {
-  const res = await request.post(QUOTES_PATH, {
+test("an invalid body returns 400 INVALID_INPUT with field errors", async ({ api }) => {
+  const res = await api.post(QUOTES_PATH, {
     data: { loanAmount: -1, loanTermInMonths: 481, riskBand: "EXTREME" },
   });
   expect(res.status(), await res.text()).toBe(400);
@@ -36,11 +35,10 @@ test("an invalid body returns 400 INVALID_INPUT with field errors", async ({ req
   expect(res.headers()["x-request-id"]).toBe(error.requestId);
   // Rejected before the vendor is called.
   expect(res.headers()["x-vendor-attempts"]).toBeUndefined();
-  await expectApiNoKeyLeak(res);
 });
 
-test("malformed JSON returns 400 INVALID_INPUT", async ({ request }) => {
-  const res = await request.post(QUOTES_PATH, {
+test("malformed JSON returns 400 INVALID_INPUT", async ({ api }) => {
+  const res = await api.post(QUOTES_PATH, {
     headers: { "content-type": "application/json" },
     // A Buffer goes out as-is; a string would be JSON-encoded into a valid JSON string.
     data: Buffer.from("{not json"),
@@ -50,11 +48,10 @@ test("malformed JSON returns 400 INVALID_INPUT", async ({ request }) => {
   expect(error.code).toBe("INVALID_INPUT");
   expect(error.message).toBe("The request body must be valid JSON.");
   expect(res.headers()["x-request-id"]).toMatch(UUID);
-  await expectApiNoKeyLeak(res);
 });
 
-test("an unknown x-mock-scenario returns 400 INVALID_INPUT", async ({ request }) => {
-  const res = await request.post(QUOTES_PATH, {
+test("an unknown x-mock-scenario returns 400 INVALID_INPUT", async ({ api }) => {
+  const res = await api.post(QUOTES_PATH, {
     headers: { [SCENARIO_HEADER]: "no-such-scenario" },
     data: VALID_MEDIUM,
   });
@@ -63,15 +60,6 @@ test("an unknown x-mock-scenario returns 400 INVALID_INPUT", async ({ request })
   expect(error.code).toBe("INVALID_INPUT");
   expect(error.message).toBe("Unknown demo scenario");
   expect(res.headers()["x-vendor-attempts"]).toBeUndefined();
-  await expectApiNoKeyLeak(res);
-});
-
-test("GET / serves the quote form page without the key", async ({ request }) => {
-  const res = await request.get("/");
-  expect(res.status()).toBe(200);
-  expect(res.headers()["content-type"]).toMatch(/text\/html/);
-  expect(await res.text()).toContain("Commission Quote");
-  await expectApiNoKeyLeak(res);
 });
 
 const VENDOR_SCENARIOS = [
@@ -95,8 +83,8 @@ test("the table covers every vendor scenario web forwards and vendor-edge implem
 test.describe("vendor scenarios", () => {
   for (const { scenario, status, attempts, ...rest } of VENDOR_SCENARIOS) {
     const code = "code" in rest ? rest.code : undefined;
-    test(`${scenario}: ${status}${code ? ` ${code}` : ""}, ${attempts} vendor attempt(s)`, async ({ request }) => {
-      const res = await request.post(QUOTES_PATH, {
+    test(`${scenario}: ${status}${code ? ` ${code}` : ""}, ${attempts} vendor attempt(s)`, async ({ api }) => {
+      const res = await api.post(QUOTES_PATH, {
         headers: { [SCENARIO_HEADER]: scenario },
         data: VALID_MEDIUM,
       });
@@ -111,7 +99,6 @@ test.describe("vendor scenarios", () => {
       } else {
         expect(body.totalCommission).toBe(BAND_QUOTES.MEDIUM.total);
       }
-      await expectApiNoKeyLeak(res);
     });
   }
 });

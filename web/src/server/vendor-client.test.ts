@@ -84,6 +84,7 @@ describe("requestQuote", () => {
     expect(calls[0]?.method).toBe("POST");
     expect(calls[0]?.url).toBe("/quotes");
     expect(calls[0]?.headers["api-key"]).toBe(API_KEY);
+    expect(calls[0]?.headers["content-type"]).toMatch(/application\/json/);
     expect(JSON.parse(calls[0]!.body)).toEqual(input);
   });
 
@@ -228,17 +229,11 @@ describe("requestQuote", () => {
       await call({}, { requestId: "r", scenario: "flaky-once" });
       expect(calls.map((c) => c.headers["x-mock-scenario"])).toEqual(["flaky-once", "flaky-once"]);
     });
-
-    it("keeps the JSON content type and api-key alongside the extra headers", async () => {
-      queue = [{ status: 200, body: quote }];
-      await call({}, { requestId: "r", scenario: "slow" });
-      expect(calls[0]?.headers["content-type"]).toMatch(/application\/json/);
-      expect(calls[0]?.headers["api-key"]).toBe(API_KEY);
-    });
   });
 });
 
-// The real route (route.ts wiring, env-driven flag, real vendor client) against the stub.
+// The real route (route.ts wiring, real vendor client) against the stub. Scenario gating is
+// covered in quote-handler.test.ts and config.test.ts.
 describe("POST /api/quotes against the stub vendor", () => {
   beforeEach(() => {
     vi.stubEnv("VENDOR_BASE_URL", baseUrl);
@@ -260,32 +255,6 @@ describe("POST /api/quotes against the stub vendor", () => {
         body: JSON.stringify(input),
       }),
     );
-
-  it("does not forward x-mock-scenario when scenarios are disabled", async () => {
-    vi.stubEnv("ENABLE_DEMO_SCENARIOS", "");
-    queue = [{ status: 200, body: quote }];
-    const res = await post({ "x-mock-scenario": "unavailable" });
-    expect(res.status).toBe(200);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.headers).not.toHaveProperty("x-mock-scenario");
-  });
-
-  it("forwards x-mock-scenario when enabled", async () => {
-    vi.stubEnv("ENABLE_DEMO_SCENARIOS", "true");
-    queue = [{ status: 200, body: quote }];
-    const res = await post({ "x-mock-scenario": "slow" });
-    expect(res.status).toBe(200);
-    expect(calls[0]?.headers["x-mock-scenario"]).toBe("slow");
-  });
-
-  it("returns 400 for an unknown scenario when enabled, without calling the vendor", async () => {
-    vi.stubEnv("ENABLE_DEMO_SCENARIOS", "true");
-    queue = [{ status: 200, body: quote }];
-    const res = await post({ "x-mock-scenario": "nope" });
-    expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: { message: string } }).error.message).toBe("Unknown demo scenario");
-    expect(calls).toHaveLength(0);
-  });
 
   it("forwards our x-request-id to the vendor and sets x-vendor-attempts", async () => {
     queue = [{ status: 503, body: apiError("SERVICE_UNAVAILABLE") }, { status: 200, body: quote }];

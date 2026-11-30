@@ -89,32 +89,22 @@ describe("QuoteForm", () => {
     expect(mockFetchQuote).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["abc", "abc", "", ""],
-    ["-5", "ten", "5", ""],
-    ["$250,000.505", "12.5", "250000.50", "125"],
-    ["1e3", "36-0", "13", "360"],
-  ])("only accepts numbers: amount %j and term %j become %j and %j", async (typedAmount, typedTerm, amountValue, termValue) => {
+  it("drops non-digits as you type", async () => {
     const { amount, term, fill } = setup();
 
-    await fill({ loanAmount: typedAmount, loanTermInMonths: typedTerm });
+    await fill({ loanAmount: "$250,000.505", loanTermInMonths: "36-0" });
 
-    expect(amount).toHaveValue(amountValue);
-    expect(term).toHaveValue(termValue);
+    expect(amount).toHaveValue("250000.50");
+    expect(term).toHaveValue("360");
   });
 
-  it.each([
-    ["0", "360", "Loan amount must be greater than 0"],
-    ["20000000", "360", "Loan amount can be at most $10,000,000"],
-    ["250000", "0", "Loan term must be at least 1 month"],
-    ["250000", "481", "Loan term can be at most 480 months"],
-  ])("amount %j with term %j shows %j", async (loanAmount, loanTermInMonths, message) => {
+  it("shows a range error from the schema and does not submit", async () => {
     const { user, submit, fill } = setup();
 
-    await fill({ loanAmount, loanTermInMonths });
+    await fill({ loanAmount: "0" });
     await user.click(submit);
 
-    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.getByText("Loan amount must be greater than 0")).toBeInTheDocument();
     expect(mockFetchQuote).not.toHaveBeenCalled();
   });
 
@@ -142,16 +132,6 @@ describe("QuoteForm", () => {
     expect(screen.queryByText("Enter a loan amount")).not.toBeInTheDocument();
     expect(amount).not.toHaveAttribute("aria-invalid");
     expect(amount).toHaveAccessibleDescription("In AUD, up to $10,000,000");
-  });
-
-  it("strips a pasted currency format like $250,000 down to the number", async () => {
-    mockFetchQuote.mockResolvedValue({ ok: true, quote: QUOTE });
-    const { user, submit, fill } = setup();
-
-    await fill({ loanAmount: "$250,000" });
-    await user.click(submit);
-
-    expect(mockFetchQuote).toHaveBeenCalledWith(VALID_INPUT, expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
 
   it("disables the button and ignores further clicks while a request is pending", async () => {

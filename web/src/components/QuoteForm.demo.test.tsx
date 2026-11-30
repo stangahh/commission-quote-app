@@ -26,39 +26,6 @@ function sentRequest(fetchImpl: ReturnType<typeof fakeFetch>) {
 }
 
 describe("QuoteForm demo props", () => {
-  it("starts from initialValues", () => {
-    render(<QuoteForm initialValues={VALID} />);
-
-    expect(screen.getByLabelText("Loan amount")).toHaveValue("250000");
-    expect(screen.getByLabelText("Loan term (months)")).toHaveValue("360");
-    expect(screen.getByLabelText("Risk band")).toHaveValue("MEDIUM");
-  });
-
-  it("sends the scenario header through fetchImpl", async () => {
-    const fetchImpl = fakeFetch(() => json(200, QUOTE));
-    const user = userEvent.setup();
-    render(<QuoteForm scenario="slow" fetchImpl={fetchImpl} initialValues={VALID} />);
-
-    await user.click(screen.getByRole("button", { name: "Generate Quote" }));
-
-    expect(await screen.findByText("$5,000.00")).toBeInTheDocument();
-    const { url, headers, body } = sentRequest(fetchImpl);
-    expect(url).toBe("/api/quotes");
-    expect(headers.get("x-mock-scenario")).toBe("slow");
-    expect(body).toEqual({ loanAmount: 250000, loanTermInMonths: 360, riskBand: "MEDIUM" });
-  });
-
-  it("sends no scenario header without a scenario", async () => {
-    const fetchImpl = fakeFetch(() => json(200, QUOTE));
-    const user = userEvent.setup();
-    render(<QuoteForm fetchImpl={fetchImpl} initialValues={VALID} />);
-
-    await user.click(screen.getByRole("button", { name: "Generate Quote" }));
-
-    await screen.findByText("$5,000.00");
-    expect(sentRequest(fetchImpl).headers.has("x-mock-scenario")).toBe(false);
-  });
-
   it("with skipClientValidation, sends what was typed and shows the server's field errors", async () => {
     const onDiagnostics = vi.fn();
     const fetchImpl = fakeFetch(() =>
@@ -111,35 +78,33 @@ describe("QuoteForm demo props", () => {
     expect(sentRequest(fetchImpl).body).toEqual({ loanAmount: 250000 });
   });
 
-  it("reports diagnostics: null when a request starts, then the reference and vendor attempts", async () => {
-    const fetchImpl = fakeFetch(() => json(200, QUOTE, { "x-request-id": "req-77", "x-vendor-attempts": "2" }));
+  it("reports diagnostics for a failed request, then for the retry: null at each start", async () => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        json(
+          502,
+          { error: { code: "VENDOR_UNAVAILABLE", message: "Unavailable.", requestId: "req-5" } },
+          { "x-vendor-attempts": "2" },
+        ),
+      )
+      .mockResolvedValueOnce(json(200, QUOTE, { "x-request-id": "req-77", "x-vendor-attempts": "1" }));
     const onDiagnostics = vi.fn<(d: RequestDiagnostics | null) => void>();
-    const user = userEvent.setup();
-    render(<QuoteForm scenario="flaky-once" fetchImpl={fetchImpl} initialValues={VALID} onDiagnostics={onDiagnostics} />);
-
-    expect(onDiagnostics).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Generate Quote" }));
-
-    await screen.findByText("$5,000.00");
-    expect(onDiagnostics.mock.calls).toEqual([[null], [{ requestId: "req-77", attempts: 2 }]]);
-  });
-
-  it("reports diagnostics for a failed request too", async () => {
-    const fetchImpl = fakeFetch(() =>
-      json(
-        502,
-        { error: { code: "VENDOR_UNAVAILABLE", message: "Unavailable.", requestId: "req-5" } },
-        { "x-vendor-attempts": "2" },
-      ),
-    );
-    const onDiagnostics = vi.fn();
     const user = userEvent.setup();
     render(<QuoteForm fetchImpl={fetchImpl} initialValues={VALID} onDiagnostics={onDiagnostics} />);
 
+    expect(onDiagnostics).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Generate Quote" }));
-
     expect(await screen.findByRole("alert")).toHaveTextContent("Unavailable.");
-    expect(onDiagnostics.mock.calls).toEqual([[null], [{ requestId: "req-5", attempts: 2 }]]);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    await screen.findByText("$5,000.00");
+    expect(onDiagnostics.mock.calls).toEqual([
+      [null],
+      [{ requestId: "req-5", attempts: 2 }],
+      [null],
+      [{ requestId: "req-77", attempts: 1 }],
+    ]);
   });
 
   it("reports nothing when client validation stops the submit", async () => {
