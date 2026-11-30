@@ -27,3 +27,8 @@ export type ApiErrorBody = {
     fieldErrors?: FieldErrors;
   };
 };
+
+// Response header: how many times the route called the vendor (1, or 2 after a retry).
+export const VENDOR_ATTEMPTS_HEADER = "x-vendor-attempts";
+// Request/response correlation id, also forwarded to the vendor.
+export const REQUEST_ID_HEADER = "x-request-id";

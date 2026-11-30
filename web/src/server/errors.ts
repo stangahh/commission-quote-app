@@ -38,6 +38,7 @@ const VENDOR_ERRORS: Record<VendorFailureKind, MappedError> = {
 
 export const INVALID_JSON_MESSAGE = "The request body must be valid JSON.";
 export const INVALID_INPUT_MESSAGE = "Some loan details are invalid. Please correct them and try again.";
+export const INVALID_SCENARIO_MESSAGE = "Unknown demo scenario";
 export const INTERNAL_ERROR_MESSAGE = `Something went wrong on our side. ${TRY_AGAIN}`;
 
 export function vendorError(kind: VendorFailureKind): MappedError {

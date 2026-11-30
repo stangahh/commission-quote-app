@@ -13,17 +13,20 @@ const quote = {
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-function post(body: string) {
+function post(body: string, extraHeaders: Record<string, string> = {}) {
   return new Request("http://localhost/api/quotes", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...extraHeaders },
     body,
   });
 }
 
-function handlerReturning(result: VendorResult | (() => Promise<VendorResult>)) {
+function handlerReturning(
+  result: VendorResult | (() => Promise<VendorResult>),
+  { scenariosEnabled = false }: { scenariosEnabled?: boolean } = {},
+) {
   const requestQuote = vi.fn(typeof result === "function" ? result : async () => result);
-  return { POST: createQuoteHandler({ requestQuote }), requestQuote };
+  return { POST: createQuoteHandler({ requestQuote, scenariosEnabled: () => scenariosEnabled }), requestQuote };
 }
 
 async function errorOf(res: Response) {
@@ -42,7 +45,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("POST /api/quotes", () => {
   it("returns 400 INVALID_INPUT for invalid JSON, without calling the vendor", async () => {
-    const { POST, requestQuote } = handlerReturning({ ok: true, quote });
+    const { POST, requestQuote } = handlerReturning({ ok: true, quote, attempts: 1 });
     const res = await POST(post("{not json"));
     expect(res.status).toBe(400);
     expect(res.headers.get("x-request-id")).toMatch(UUID);
@@ -51,7 +54,7 @@ describe("POST /api/quotes", () => {
   });
 
   it("returns 400 with fieldErrors for invalid input", async () => {
-    const { POST, requestQuote } = handlerReturning({ ok: true, quote });
+    const { POST, requestQuote } = handlerReturning({ ok: true, quote, attempts: 1 });
     const res = await POST(post(JSON.stringify({ loanAmount: -1, loanTermInMonths: 12.5 })));
     expect(res.status).toBe(400);
     const err = await errorOf(res);
@@ -65,18 +68,19 @@ describe("POST /api/quotes", () => {
   });
 
   it("returns 200 with the quote and an x-request-id", async () => {
-    const { POST, requestQuote } = handlerReturning({ ok: true, quote });
+    const { POST, requestQuote } = handlerReturning({ ok: true, quote, attempts: 1 });
     const res = await POST(post(JSON.stringify(valid)));
     expect(res.status).toBe(200);
     expect(res.headers.get("x-request-id")).toMatch(UUID);
     await expect(res.json()).resolves.toEqual(quote);
-    expect(requestQuote).toHaveBeenCalledWith(valid);
+    expect(res.headers.get("x-vendor-attempts")).toBe("1");
+    expect(requestQuote).toHaveBeenCalledWith(valid, { requestId: res.headers.get("x-request-id") });
     expect(warn).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
   });
 
   it("returns 504 VENDOR_TIMEOUT on a timeout", async () => {
-    const { POST } = handlerReturning({ ok: false, kind: "timeout" });
+    const { POST } = handlerReturning({ ok: false, kind: "timeout", attempts: 1 });
     const res = await POST(post(JSON.stringify(valid)));
     expect(res.status).toBe(504);
     const err = await errorOf(res);
@@ -85,7 +89,7 @@ describe("POST /api/quotes", () => {
   });
 
   it("returns 502 VENDOR_AUTH without mentioning the key, and logs one structured line", async () => {
-    const { POST } = handlerReturning({ ok: false, kind: "auth", status: 401 });
+    const { POST } = handlerReturning({ ok: false, kind: "auth", status: 401, attempts: 1 });
     const res = await POST(post(JSON.stringify(valid)));
     expect(res.status).toBe(502);
     const err = await errorOf(res);
@@ -98,6 +102,7 @@ describe("POST /api/quotes", () => {
       kind: "auth",
       status: 502,
       vendorStatus: 401,
+      attempts: 1,
     });
   });
 
@@ -106,7 +111,7 @@ describe("POST /api/quotes", () => {
     ["unavailable", 502, "VENDOR_UNAVAILABLE"],
     ["bad_response", 502, "VENDOR_BAD_RESPONSE"],
   ] as const)("maps %s to %i %s", async (kind, status, code) => {
-    const { POST } = handlerReturning({ ok: false, kind });
+    const { POST } = handlerReturning({ ok: false, kind, attempts: 1 });
     const res = await POST(post(JSON.stringify(valid)));
     expect(res.status).toBe(status);
     expect((await errorOf(res)).code).toBe(code);
@@ -138,10 +143,70 @@ describe("POST /api/quotes", () => {
   });
 
   it("never logs the request body", async () => {
-    const { POST } = handlerReturning({ ok: false, kind: "unavailable", status: 503 });
+    const { POST } = handlerReturning({ ok: false, kind: "unavailable", status: 503, attempts: 2 });
     await POST(post(JSON.stringify({ ...valid, loanAmount: 987654 })));
     await POST(post(JSON.stringify({ loanAmount: 987654 })));
     const logged = [...warn.mock.calls, ...error.mock.calls].flat().join("\n");
     expect(logged).not.toContain("987654");
+  });
+
+  it("sets x-vendor-attempts on a vendor failure", async () => {
+    const { POST } = handlerReturning({ ok: false, kind: "unavailable", status: 503, attempts: 2 });
+    const res = await POST(post(JSON.stringify(valid)));
+    expect(res.status).toBe(502);
+    expect(res.headers.get("x-vendor-attempts")).toBe("2");
+    expect(JSON.parse(error.mock.calls[0]![0] as string)).toMatchObject({ attempts: 2 });
+  });
+
+  it("does not set x-vendor-attempts when the vendor was not called", async () => {
+    const { POST } = handlerReturning({ ok: true, quote, attempts: 1 });
+    const res = await POST(post("{not json"));
+    expect(res.headers.get("x-vendor-attempts")).toBeNull();
+  });
+
+  describe("demo scenarios", () => {
+    it("ignores the scenario header when scenarios are disabled", async () => {
+      const { POST, requestQuote } = handlerReturning({ ok: true, quote, attempts: 1 });
+      const res = await POST(post(JSON.stringify(valid), { "x-mock-scenario": "slow" }));
+      expect(res.status).toBe(200);
+      expect(requestQuote).toHaveBeenCalledWith(valid, { requestId: res.headers.get("x-request-id") });
+      expect(warn).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+    });
+
+    it("ignores even an unknown scenario when disabled", async () => {
+      const { POST, requestQuote } = handlerReturning({ ok: true, quote, attempts: 1 });
+      const res = await POST(post(JSON.stringify(valid), { "x-mock-scenario": "nope" }));
+      expect(res.status).toBe(200);
+      expect(requestQuote).toHaveBeenCalledTimes(1);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("forwards a known scenario when enabled", async () => {
+      const { POST, requestQuote } = handlerReturning({ ok: true, quote, attempts: 1 }, { scenariosEnabled: true });
+      const res = await POST(post(JSON.stringify(valid), { "x-mock-scenario": "flaky-once" }));
+      expect(res.status).toBe(200);
+      expect(requestQuote).toHaveBeenCalledWith(valid, {
+        requestId: res.headers.get("x-request-id"),
+        scenario: "flaky-once",
+      });
+    });
+
+    it("does not pass a scenario when enabled but no header is sent", async () => {
+      const { POST, requestQuote } = handlerReturning({ ok: true, quote, attempts: 1 }, { scenariosEnabled: true });
+      const res = await POST(post(JSON.stringify(valid)));
+      expect(requestQuote).toHaveBeenCalledWith(valid, { requestId: res.headers.get("x-request-id") });
+    });
+
+    it("returns 400 INVALID_INPUT for an unknown scenario when enabled, without calling the vendor", async () => {
+      const { POST, requestQuote } = handlerReturning({ ok: true, quote, attempts: 1 }, { scenariosEnabled: true });
+      const res = await POST(post(JSON.stringify(valid), { "x-mock-scenario": "nope" }));
+      expect(res.status).toBe(400);
+      expect(res.headers.get("x-vendor-attempts")).toBeNull();
+      const err = await errorOf(res);
+      expect(err.code).toBe("INVALID_INPUT");
+      expect(err.message).toBe("Unknown demo scenario");
+      expect(requestQuote).not.toHaveBeenCalled();
+    });
   });
 });

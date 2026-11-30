@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { loadVendorConfig } from "./config";
+import { demoScenariosEnabled, loadVendorConfig } from "./config";
 
 describe("loadVendorConfig", () => {
   it("applies defaults", () => {
@@ -30,5 +30,23 @@ describe("loadVendorConfig", () => {
     expect(() =>
       loadVendorConfig({ VENDOR_API_KEY: "super-secret", VENDOR_BASE_URL: "not a url" }),
     ).toThrow(expect.objectContaining({ message: expect.not.stringContaining("super-secret") }));
+  });
+});
+
+describe("demoScenariosEnabled", () => {
+  it("is off by default", () => {
+    expect(demoScenariosEnabled({})).toBe(false);
+  });
+
+  it("is on only for exactly 'true'", () => {
+    expect(demoScenariosEnabled({ ENABLE_DEMO_SCENARIOS: "true" })).toBe(true);
+  });
+
+  it.each(["", "false", "1", "TRUE", "yes", " true"])("is off for ENABLE_DEMO_SCENARIOS=%j", (value) => {
+    expect(demoScenariosEnabled({ ENABLE_DEMO_SCENARIOS: value })).toBe(false);
+  });
+
+  it("does not need any VENDOR_* settings", () => {
+    expect(() => demoScenariosEnabled({ ENABLE_DEMO_SCENARIOS: "true" })).not.toThrow();
   });
 });
