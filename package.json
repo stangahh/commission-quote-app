@@ -5,7 +5,7 @@
     "lint:spec": "redocly lint contracts/commission-quote.openapi.yaml",
     "validate:examples": "docker run --rm -v \"$PWD/contracts:/usr/src/app\" specmatic/specmatic:2.57.0 examples validate --spec-file commission-quote.openapi.yaml",
     "contracts:check": "npm run lint:spec && npm run validate:examples",
-    "test:integration": "tests/integration/run.sh"
+    "test:integration": "e2e/run.sh"
   },
   "devDependencies": {
     "@redocly/cli": "^2.84.0"

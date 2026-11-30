@@ -1,6 +1,6 @@
 # Override for the VENDOR_AUTH integration test: web sends a key vendor-edge doesn't accept.
-# vendor-edge keeps the real key from .env. Used by run.sh with
-#   docker compose -f docker-compose.yml -f tests/integration/compose.wrong-key.yml up web
+# vendor-edge keeps the real key from .env. Used by e2e/run.sh with
+#   docker compose -f docker-compose.yml -f e2e/compose.wrong-key.yml up web
 services:
   web:
     environment:
