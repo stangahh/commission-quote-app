@@ -25,6 +25,8 @@ const HOP_BY_HOP = new Set([
 ]);
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
+  // Drain any unread request body so the keep-alive socket stays usable.
+  res.req.resume();
   const payload = JSON.stringify(body);
   res.writeHead(status, {
     'content-type': 'application/json',
@@ -64,28 +66,11 @@ function forwardableHeaders(headers: http.IncomingHttpHeaders): http.OutgoingHtt
   return out;
 }
 
-function sendEmpty(res: http.ServerResponse, status: number): void {
-  res.writeHead(status);
-  res.end();
-}
-
-// Waits `ms`, resolving false early if the client goes away first (the response closes
-// before it was ended), so the caller can skip proxying and never write to a dead socket.
+// Waits `ms`; false if the client went away first, so the caller never writes to a dead socket.
 async function waitWhileConnected(res: http.ServerResponse, ms: number): Promise<boolean> {
-  if (res.closed) return false;
-  const aborted = new AbortController();
-  const onClose = (): void => {
-    if (!res.writableEnded) aborted.abort();
-  };
-  res.on('close', onClose);
-  try {
-    await sleep(ms, undefined, { signal: aborted.signal });
-    return true;
-  } catch {
-    return false;
-  } finally {
-    res.off('close', onClose);
-  }
+  const gone = new AbortController();
+  res.once('close', () => gone.abort());
+  return sleep(ms, true, { signal: gone.signal }).catch(() => false);
 }
 
 export function createEdge(config: EdgeConfig, random: () => number = Math.random): http.Server {
@@ -95,7 +80,6 @@ export function createEdge(config: EdgeConfig, random: () => number = Math.rando
   async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const raw = req.url ?? '/';
     if (!URL.canParse(raw, LOCAL_ORIGIN)) {
-      req.resume();
       sendError(res, 400, 'INVALID_REQUEST', 'Request target could not be parsed');
       return;
     }
@@ -103,28 +87,23 @@ export function createEdge(config: EdgeConfig, random: () => number = Math.rando
     const route = url.origin === LOCAL_ORIGIN ? `${req.method} ${url.pathname}` : '';
 
     if (route === 'GET /healthz') {
-      req.resume();
       sendJson(res, 200, { status: 'ok' });
       return;
     }
 
     if (route !== 'POST /quotes') {
-      req.resume();
       sendError(res, 404, 'NOT_FOUND', 'No such route');
       return;
     }
 
     const scenario = req.headers[SCENARIO_HEADER];
     if (scenario !== undefined && !isScenario(scenario)) {
-      req.resume();
       sendError(res, 400, 'INVALID_REQUEST', `Unknown ${SCENARIO_HEADER} "${String(scenario)}"`);
       return;
     }
 
     // The unauthorized scenario answers exactly as a bad key would, even with a good one.
     if (scenario === 'unauthorized' || !hasValidKey(req.headers['api-key'], expectedKey)) {
-      // Drain the unread body so the keep-alive socket stays usable.
-      req.resume();
       sendError(res, 401, 'UNAUTHORIZED', 'Missing or invalid api-key header');
       return;
     }
@@ -134,15 +113,15 @@ export function createEdge(config: EdgeConfig, random: () => number = Math.rando
       const requestId = req.headers['x-request-id'];
       const decision = resolveScenario(scenario, typeof requestId === 'string' ? requestId : undefined);
       if (decision.kind === 'respond') {
-        req.resume();
-        if (decision.body === undefined) sendEmpty(res, decision.status);
-        else sendJson(res, decision.status, decision.body);
+          if (decision.body === undefined) {
+          req.resume();
+          res.writeHead(decision.status).end();
+        } else sendJson(res, decision.status, decision.body);
         return;
       }
       if (decision.delayMs > 0 && !(await waitWhileConnected(res, decision.delayMs))) {
         // The client gave up while we waited (the timeout scenario): don't proxy.
-        req.resume();
-        return;
+          return;
       }
     } else {
       if (config.latencyMsMax > 0) {
@@ -150,8 +129,7 @@ export function createEdge(config: EdgeConfig, random: () => number = Math.rando
       }
 
       if (random() < config.failureRate) {
-        req.resume();
-        sendError(res, 503, 'SERVICE_UNAVAILABLE', 'Simulated vendor outage, please retry');
+          sendError(res, 503, 'SERVICE_UNAVAILABLE', 'Simulated vendor outage, please retry');
         return;
       }
     }
@@ -190,7 +168,6 @@ export function createEdge(config: EdgeConfig, random: () => number = Math.rando
         res.destroy();
         return;
       }
-      req.resume();
       sendError(res, 500, 'INTERNAL_ERROR', 'Unexpected error in vendor-edge');
     });
   });

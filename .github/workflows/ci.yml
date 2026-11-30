@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -22,10 +23,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            web/package-lock.json
-            vendor-edge/package-lock.json
+          cache-dependency-path: "**/package-lock.json"
       - run: npm ci
       - name: Lint OpenAPI spec
         run: npm run lint:spec
@@ -44,10 +42,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            web/package-lock.json
-            vendor-edge/package-lock.json
+          cache-dependency-path: "**/package-lock.json"
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
@@ -64,10 +59,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            web/package-lock.json
-            vendor-edge/package-lock.json
+          cache-dependency-path: "**/package-lock.json"
       - run: npm ci
       - name: Regenerate vendor client from the contract
         run: npm run generate

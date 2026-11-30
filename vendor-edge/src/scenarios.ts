@@ -32,15 +32,10 @@ export type ScenarioDecision =
 
 const outage = { code: 'SERVICE_UNAVAILABLE', message: 'Simulated vendor outage, please retry' };
 
-// flaky-once remembers request ids it has failed once. Bounded by evicting the oldest entry
-// (a Map iterates in insertion order) once it passes this size, so a client that never retries
-// can't grow it without limit.
-const FLAKY_MAX_ENTRIES = 1000;
-
 export function createScenarioResolver(
   timings: ScenarioTimings,
 ): (scenario: Exclude<Scenario, 'unauthorized'>, requestId: string | undefined) => ScenarioDecision {
-  const flakySeen = new Map<string, true>();
+  const flakySeen = new Set<string>();
 
   return (scenario, requestId) => {
     switch (scenario) {
@@ -57,10 +52,7 @@ export function createScenarioResolver(
           };
         }
         if (flakySeen.delete(requestId)) return { kind: 'proxy', delayMs: 0 };
-        flakySeen.set(requestId, true);
-        if (flakySeen.size > FLAKY_MAX_ENTRIES) {
-          flakySeen.delete(flakySeen.keys().next().value as string);
-        }
+        flakySeen.add(requestId);
         return { kind: 'respond', status: 503, body: outage };
       case 'unavailable':
         return { kind: 'respond', status: 503, body: outage };

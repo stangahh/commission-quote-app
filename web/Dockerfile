@@ -2,7 +2,7 @@
 
 # Base image pinned by tag and multi-arch index digest (covers linux/amd64 and linux/arm64).
 # To bump: docker buildx imagetools inspect node:24-alpine   # copy the top-level "Digest:"
-# then update all three FROM lines (and vendor-edge/Dockerfile) to match.
+# then update the digest in this ARG (and the FROM line in vendor-edge/Dockerfile) to match.
 ARG NODE_IMAGE=node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
 
 # deps: install exactly what the lockfile says (dev deps included; the build needs them).
@@ -32,11 +32,7 @@ ENV NODE_ENV=production \
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
-# Next 16 writes cached route output (e.g. favicon.ico) to route-cache at runtime. This is
-# only a mount point: compose puts a tmpfs owned by `node` on it, and the rest of /app stays
-# read-only. Without the mount, Next's cache writes fail silently.
-# (.next/cache is only written by next/image and the fetch cache, which this app doesn't use;
-# add a second mount point and tmpfs there if that changes.)
+# Mount point for the route-cache tmpfs (see docker-compose.yml).
 RUN mkdir -p .next/server/route-cache
 
 USER node

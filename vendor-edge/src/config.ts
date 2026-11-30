@@ -44,12 +44,10 @@ export function loadConfig(env: Env = process.env): Config {
     throw new Error(`FAILURE_RATE must be between 0 and 1, got ${failureRate}`);
   }
 
-  const latencyMsMax = readNumber(env, 'LATENCY_MS_MAX', 0);
-  if (!Number.isInteger(latencyMsMax) || latencyMsMax < 0) {
-    throw new Error(`LATENCY_MS_MAX must be a non-negative integer, got ${latencyMsMax}`);
-  }
+  const latencyMsMax = readNonNegativeInt(env, 'LATENCY_MS_MAX', 0);
 
   const scenarioSlowMs = readNonNegativeInt(env, 'SCENARIO_SLOW_MS', 1500);
+  // Must exceed web's VENDOR_TIMEOUT_MS, or the timeout scenario never produces a 504.
   const scenarioTimeoutMs = readNonNegativeInt(env, 'SCENARIO_TIMEOUT_MS', 10000);
 
   const port = readNumber(env, 'PORT', 8081);

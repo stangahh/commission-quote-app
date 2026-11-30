@@ -16,8 +16,7 @@ x-hardening: &hardening
 services:
   vendor-mock:
     <<: *hardening
-    # Pinned by tag and multi-arch index digest (covers linux/amd64 and linux/arm64).
-    # To bump: docker buildx imagetools inspect specmatic/specmatic:<new-tag>
+    # Pinned by tag and multi-arch index digest. To bump: docker buildx imagetools inspect specmatic/specmatic:<new-tag>
     # and copy the top-level "Digest:". Keep the tag in package.json's validate:examples in step.
     image: specmatic/specmatic:2.57.0@sha256:d1c2b99cbf01b26686c2db1ab2f7331ea0dffbc2fb13af8effb116167323d61e
     # The image runs as root by default. Its wrapper script (/usr/local/bin/specmatic) is
@@ -45,14 +44,9 @@ services:
     environment:
       VENDOR_API_KEY: ${VENDOR_API_KEY:?Set VENDOR_API_KEY in .env (copy .env.example)}
       UPSTREAM_URL: http://vendor-mock:9000
-      FAILURE_RATE: ${FAILURE_RATE:-0.2}
-      LATENCY_MS_MAX: ${LATENCY_MS_MAX:-0}
-      # Delays for the x-mock-scenario header's "slow" and "timeout" scenarios, in ms.
-      # SCENARIO_TIMEOUT_MS must stay greater than web's VENDOR_TIMEOUT_MS, or the
-      # "timeout" scenario answers before web gives up and never produces a 504.
-      SCENARIO_SLOW_MS: ${SCENARIO_SLOW_MS:-1500}
-      SCENARIO_TIMEOUT_MS: ${SCENARIO_TIMEOUT_MS:-10000}
-    # No tmpfs: the edge holds everything in memory and writes nothing to disk.
+      # Bare pass-through: .env or the shell sets them, unset falls back to vendor-edge's defaults.
+      FAILURE_RATE:
+      LATENCY_MS_MAX:
     depends_on:
       vendor-mock:
         condition: service_healthy
