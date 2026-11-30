@@ -1,0 +1,25 @@
+{
+  "partial": {
+    "http-request": {
+      "method": "POST",
+      "path": "/quotes",
+      "headers": {
+        "api-key": "(string)"
+      },
+      "body": {
+        "riskBand": "LOW"
+      }
+    },
+    "http-response": {
+      "status": 200,
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "quoteId": "0b7e3c1a-5d2f-4a8b-9c6e-1f3a5b7d9e01",
+        "commissionRate": 0.015,
+        "totalCommission": 3750.00
+      }
+    }
+  }
+}

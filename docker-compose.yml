@@ -1,0 +1,33 @@
+# Local stack: web -> vendor-edge -> vendor-mock.
+# vendor-mock serves the agreed OpenAPI contract with Specmatic (canned quote per risk band).
+# vendor-edge stands in for the vendor's auth (api-key) and flakiness (random 503s, latency).
+# Nothing publishes ports here except the web app; the vendor services are only reachable
+# on the compose network, as a real third party would only be reachable via the app's server.
+
+services:
+  vendor-mock:
+    image: specmatic/specmatic:2.57.0
+    command: ["mock", "commission-quote.openapi.yaml"]
+    volumes:
+      - ./contracts:/usr/src/app:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      start_period: 20s
+      retries: 10
+
+  vendor-edge:
+    build: ./vendor-edge
+    environment:
+      VENDOR_API_KEY: ${VENDOR_API_KEY:?Set VENDOR_API_KEY in .env (copy .env.example)}
+      UPSTREAM_URL: http://vendor-mock:9000
+      FAILURE_RATE: ${FAILURE_RATE:-0.2}
+      LATENCY_MS_MAX: ${LATENCY_MS_MAX:-0}
+    depends_on:
+      vendor-mock:
+        condition: service_healthy
+
+  # web: added separately. It should depend_on vendor-edge (service_healthy), call it at
+  # http://vendor-edge:8081 with VENDOR_API_KEY and VENDOR_TIMEOUT_MS from .env, and be the
+  # only service that publishes a port.
