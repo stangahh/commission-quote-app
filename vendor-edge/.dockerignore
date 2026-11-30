@@ -1,0 +1,7 @@
+node_modules
+test
+tsconfig.json
+*.log
+.env*
+Dockerfile
+.dockerignore

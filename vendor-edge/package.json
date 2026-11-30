@@ -1,0 +1,19 @@
+{
+  "name": "vendor-edge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Stands in for the vendor's auth and flakiness in front of the Specmatic mock",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "test": "node --test 'test/**/*.test.ts'",
+    "typecheck": "tsc"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.8.0"
+  }
+}
