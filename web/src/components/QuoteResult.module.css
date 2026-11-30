@@ -3,27 +3,30 @@
 }
 
 .card {
-  margin-top: 1.5rem;
-  padding: 1.25rem;
+  padding: 1rem 1.25rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-surface);
 }
 
 .heading {
-  margin: 0 0 1rem;
+  margin: 0 0 0.75rem;
   font-size: 1.25rem;
 }
 
 .list {
   margin: 0;
   display: grid;
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
 
+/* Label and value on one line keeps the card short enough to stay above the fold. */
 .row {
-  display: grid;
-  gap: 0.125rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  align-items: baseline;
+  justify-content: space-between;
 }
 
 .row dt {
@@ -38,11 +41,11 @@
 
 .quoteId {
   display: block;
-  padding: 0.375rem 0.5rem;
+  padding: 0.125rem 0.375rem;
   border-radius: calc(var(--radius) / 2);
   background: var(--color-code-bg);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.9375rem;
+  font-size: 0.8125rem;
   overflow-wrap: anywhere;
   user-select: all;
 }

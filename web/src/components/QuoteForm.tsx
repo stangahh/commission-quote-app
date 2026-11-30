@@ -42,6 +42,8 @@ export type QuoteFormProps = {
   initialValues?: Partial<FormValues>;
   /** Demo only: shows the request id and vendor attempts under the result or error. */
   showDiagnostics?: boolean;
+  /** Rendered at the top of the outcome column, e.g. the demo's expected outcome. */
+  outcomeHeader?: ReactNode;
 };
 
 /** Numbers where the text parses as one, otherwise the text itself; blanks are left out. */
@@ -65,6 +67,7 @@ export function QuoteForm({
   fetchImpl,
   initialValues,
   showDiagnostics = false,
+  outcomeHeader,
 }: QuoteFormProps = {}) {
   const [values, setValues] = useState<FormValues>(() => ({ ...EMPTY_VALUES, ...initialValues }));
   const [errors, setErrors] = useState<FormErrors>({});
@@ -181,93 +184,104 @@ export function QuoteForm({
   }
 
   return (
-    <>
-      <form ref={formRef} className={styles.form} onSubmit={handleSubmit} noValidate aria-busy={pending}>
-        <Field
-          field="loanAmount"
-          label="Loan amount"
-          hint={`In AUD, up to $${MAX_LOAN_AMOUNT.toLocaleString("en-AU")}`}
-          error={errors.loanAmount}
-        >
-          <input
-            {...fieldProps("loanAmount", { hasHint: true })}
-            type="text"
-            inputMode="decimal"
-            autoComplete="off"
-          />
-        </Field>
+    // Form on the left, outcome on the right (stacked on narrow screens), so the
+    // result, error or loading state is always in view next to the button that made it.
+    <div className={styles.container}>
+      <div className={styles.layout}>
+        <form ref={formRef} className={styles.form} onSubmit={handleSubmit} noValidate aria-busy={pending}>
+          <Field
+            field="loanAmount"
+            label="Loan amount"
+            hint={`In AUD, up to $${MAX_LOAN_AMOUNT.toLocaleString("en-AU")}`}
+            error={errors.loanAmount}
+          >
+            <input
+              {...fieldProps("loanAmount", { hasHint: true })}
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+            />
+          </Field>
 
-        <Field
-          field="loanTermInMonths"
-          label="Loan term (months)"
-          hint={`1 to ${MAX_TERM_MONTHS} months`}
-          error={errors.loanTermInMonths}
-        >
-          <input
-            {...fieldProps("loanTermInMonths", { hasHint: true })}
-            type="text"
-            inputMode="numeric"
-            autoComplete="off"
-          />
-          <div role="group" aria-label="Loan term presets" className={styles.presets}>
-            {TERM_PRESET_YEARS.map((years) => {
-              const months = String(years * 12);
-              return (
-                <button
-                  key={years}
-                  type="button"
-                  className={styles.preset}
-                  aria-pressed={values.loanTermInMonths === months}
-                  onClick={() => setField("loanTermInMonths", months)}
-                >
-                  {years} yrs
-                </button>
-              );
-            })}
-          </div>
-        </Field>
+          <Field
+            field="loanTermInMonths"
+            label="Loan term (months)"
+            hint={`1 to ${MAX_TERM_MONTHS} months`}
+            error={errors.loanTermInMonths}
+          >
+            <input
+              {...fieldProps("loanTermInMonths", { hasHint: true })}
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+            />
+            <div role="group" aria-label="Loan term presets" className={styles.presets}>
+              {TERM_PRESET_YEARS.map((years) => {
+                const months = String(years * 12);
+                return (
+                  <button
+                    key={years}
+                    type="button"
+                    className={styles.preset}
+                    aria-pressed={values.loanTermInMonths === months}
+                    onClick={() => setField("loanTermInMonths", months)}
+                  >
+                    {years} yrs
+                  </button>
+                );
+              })}
+            </div>
+          </Field>
 
-        <Field field="riskBand" label="Risk band" error={errors.riskBand}>
-          <select {...fieldProps("riskBand")}>
-            <option value="">Select…</option>
-            {RISK_BANDS.map((band) => (
-              <option key={band} value={band}>
-                {RISK_BAND_LABELS[band]}
-              </option>
-            ))}
-          </select>
-        </Field>
+          <Field field="riskBand" label="Risk band" error={errors.riskBand}>
+            <select {...fieldProps("riskBand")}>
+              <option value="">Select…</option>
+              {RISK_BANDS.map((band) => (
+                <option key={band} value={band}>
+                  {RISK_BAND_LABELS[band]}
+                </option>
+              ))}
+            </select>
+          </Field>
 
-        <button type="submit" className={styles.submit} disabled={pending}>
-          {pending ? (
-            <>
-              <span className={styles.spinner} aria-hidden="true" />
-              Generating…
-            </>
-          ) : (
-            "Generate Quote"
-          )}
-        </button>
-
-        {requestError && (
-          <div role="alert" className={styles.alert}>
-            <p className={styles.alertMessage}>{requestError.message}</p>
-            {requestError.requestId && (
-              <p className={styles.requestId}>
-                Reference: <code>{requestError.requestId}</code>
-              </p>
+          <button type="submit" className={styles.submit} disabled={pending}>
+            {pending ? (
+              <>
+                <span className={styles.spinner} aria-hidden="true" />
+                Generating…
+              </>
+            ) : (
+              "Generate Quote"
             )}
-            <button type="button" className={styles.retry} onClick={handleRetry} disabled={pending}>
-              Try again
-            </button>
-          </div>
-        )}
-      </form>
+          </button>
 
-      <QuoteResult quote={quote} stale={quoteIsStale} />
+        </form>
 
-      {showDiagnostics && diagnostics && <Diagnostics {...diagnostics} />}
-    </>
+        <div className={styles.outcome}>
+          {outcomeHeader}
+          <QuoteResult quote={quote} stale={quoteIsStale} />
+          {requestError && (
+            <div role="alert" className={styles.alert}>
+              <p className={styles.alertMessage}>{requestError.message}</p>
+              {requestError.requestId && (
+                <p className={styles.requestId}>
+                  Reference: <code>{requestError.requestId}</code>
+                </p>
+              )}
+              <button type="button" className={styles.retry} onClick={handleRetry} disabled={pending}>
+                Try again
+              </button>
+            </div>
+          )}
+          {!quote && !requestError && (
+            <p className={styles.placeholder}>
+              {pending ? "Generating your quote…" : "Your quote will appear here."}
+            </p>
+          )}
+          {showDiagnostics && diagnostics && <Diagnostics {...diagnostics} />}
+        </div>
+      </div>
+    </div>
   );
 }
 

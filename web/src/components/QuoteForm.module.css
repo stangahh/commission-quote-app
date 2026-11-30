@@ -1,3 +1,36 @@
+/* The container is queried rather than the viewport, so the form goes side by side
+   only when its own space allows: the wide home page and the /scenarios panel alike. */
+.container {
+  container-type: inline-size;
+}
+
+.layout {
+  display: grid;
+  gap: 1.5rem;
+}
+
+@container (min-width: 40rem) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.outcome {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+
+.placeholder {
+  margin: 0;
+  padding: 1.25rem;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius);
+  color: var(--color-muted);
+  text-align: center;
+}
+
 .form {
   display: grid;
   gap: 1.25rem;
@@ -149,7 +182,7 @@
 }
 
 .diagnostics {
-  margin: 1rem 0 0;
+  margin: 0;
   padding: 0.5rem 0.75rem;
   border: 1px dashed var(--color-border-strong);
   border-radius: var(--radius);

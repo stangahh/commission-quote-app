@@ -69,17 +69,8 @@ export function ScenarioExplorer({ initialScenarioId }: Props) {
 
       <section className={styles.panel} aria-label="Selected scenario">
         <h2 className={styles.panelHeading}>{selected.label}</h2>
-        <dl className={styles.details}>
-          <div>
-            <dt>What happens</dt>
-            <dd>{selected.description}</dd>
-          </div>
-          <div>
-            <dt>Expected outcome</dt>
-            <dd data-testid="expected-outcome">{selected.expected}</dd>
-          </div>
-        </dl>
-        {/* Keyed by id so switching scenario starts a fresh form (and aborts any request in flight). */}
+        {/* Keyed by id so switching scenario starts a fresh form (and aborts any request in flight).
+            The scenario details sit in the outcome column, so expected and actual line up. */}
         <QuoteForm
           key={selected.id}
           scenario={selected.vendorScenario}
@@ -87,6 +78,18 @@ export function ScenarioExplorer({ initialScenarioId }: Props) {
           fetchImpl={selected.fetchImpl}
           initialValues={selected.initialValues}
           showDiagnostics
+          outcomeHeader={
+            <dl className={styles.details}>
+              <div>
+                <dt>What happens</dt>
+                <dd>{selected.description}</dd>
+              </div>
+              <div>
+                <dt>Expected outcome</dt>
+                <dd data-testid="expected-outcome">{selected.expected}</dd>
+              </div>
+            </dl>
+          }
         />
       </section>
     </div>
