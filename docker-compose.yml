@@ -28,6 +28,15 @@ services:
       vendor-mock:
         condition: service_healthy
 
-  # web: added separately. It should depend_on vendor-edge (service_healthy), call it at
-  # http://vendor-edge:8081 with VENDOR_API_KEY and VENDOR_TIMEOUT_MS from .env, and be the
-  # only service that publishes a port.
+  web:
+    build: ./web
+    environment:
+      VENDOR_BASE_URL: http://vendor-edge:8081
+      VENDOR_API_KEY: ${VENDOR_API_KEY:?Set VENDOR_API_KEY in .env (copy .env.example)}
+      VENDOR_TIMEOUT_MS: ${VENDOR_TIMEOUT_MS:-3000}
+    depends_on:
+      vendor-edge:
+        condition: service_healthy
+    # The only published port: the browser talks to web, and only web talks to the vendor.
+    ports:
+      - "3000:3000"
