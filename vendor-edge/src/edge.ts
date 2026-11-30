@@ -9,6 +9,20 @@ export type EdgeConfig = {
   latencyMsMax: number;
 };
 
+// Placeholder origin for parsing request targets. Only origin-form targets ("/path?query")
+// resolve to it; absolute-form ("http://other/x") and protocol-relative ("//other/x") targets
+// resolve to some other origin and are never routed.
+const LOCAL_ORIGIN = 'http://edge.invalid';
+
+const HOP_BY_HOP = new Set([
+  'connection',
+  'keep-alive',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+]);
+
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
@@ -28,15 +42,47 @@ function hasValidKey(header: string | string[] | undefined, expected: Buffer): b
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
+// Strips host and hop-by-hop headers, in both directions.
+function forwardableHeaders(headers: http.IncomingHttpHeaders): http.OutgoingHttpHeaders {
+  const named = new Set(
+    String(headers.connection ?? '')
+      .split(',')
+      .map((token) => token.trim().toLowerCase()),
+  );
+  const out: http.OutgoingHttpHeaders = {};
+  for (const [name, value] of Object.entries(headers)) {
+    if (value === undefined) continue;
+    // Node sets host for the upstream itself.
+    if (name === 'host' || HOP_BY_HOP.has(name) || name.startsWith('proxy-') || named.has(name)) continue;
+    // api-key is deliberately kept: the Specmatic mock enforces the spec's security scheme,
+    // so the header must be present upstream. The target host is fixed, so it only goes there.
+    out[name] = value;
+  }
+  return out;
+}
+
 export function createEdge(config: EdgeConfig, random: () => number = Math.random): http.Server {
   const expectedKey = Buffer.from(config.apiKey);
 
-  return http.createServer(async (req, res) => {
-    const url = req.url ?? '/';
+  async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    const raw = req.url ?? '/';
+    if (!URL.canParse(raw, LOCAL_ORIGIN)) {
+      req.resume();
+      sendError(res, 400, 'INVALID_REQUEST', 'Request target could not be parsed');
+      return;
+    }
+    const url = new URL(raw, LOCAL_ORIGIN);
+    const route = url.origin === LOCAL_ORIGIN ? `${req.method} ${url.pathname}` : '';
 
-    if (req.method === 'GET' && new URL(url, 'http://edge').pathname === '/healthz') {
+    if (route === 'GET /healthz') {
       req.resume();
       sendJson(res, 200, { status: 'ok' });
+      return;
+    }
+
+    if (route !== 'POST /quotes') {
+      req.resume();
+      sendError(res, 404, 'NOT_FOUND', 'No such route');
       return;
     }
 
@@ -57,16 +103,20 @@ export function createEdge(config: EdgeConfig, random: () => number = Math.rando
       return;
     }
 
-    // UPSTREAM_URL is host-only by default, so resolving the incoming path against it is enough.
-    // A base path on UPSTREAM_URL would be replaced, not joined.
-    const target = new URL(url, config.upstreamUrl);
-    const headers = { ...req.headers };
-    delete headers.host; // let Node set the upstream host
+    // Start from the configured upstream and set only path and query, so the request can never
+    // change the host. A base path on UPSTREAM_URL is replaced, not joined.
+    const target = new URL(config.upstreamUrl);
+    target.pathname = url.pathname;
+    target.search = url.search;
 
-    const upstreamReq = http.request(target, { method: req.method, headers }, (upstreamRes) => {
-      res.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers);
-      upstreamRes.pipe(res);
-    });
+    const upstreamReq = http.request(
+      target,
+      { method: req.method, headers: forwardableHeaders(req.headers) },
+      (upstreamRes) => {
+        res.writeHead(upstreamRes.statusCode ?? 502, forwardableHeaders(upstreamRes.headers));
+        upstreamRes.pipe(res);
+      },
+    );
 
     upstreamReq.on('error', () => {
       if (res.headersSent) {
@@ -77,5 +127,18 @@ export function createEdge(config: EdgeConfig, random: () => number = Math.rando
     });
 
     req.pipe(upstreamReq);
+  }
+
+  return http.createServer((req, res) => {
+    // Any unexpected throw becomes a 500 (or a dropped socket mid-response), never an
+    // unhandled rejection that would take the process down.
+    handle(req, res).catch(() => {
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      req.resume();
+      sendError(res, 500, 'INTERNAL_ERROR', 'Unexpected error in vendor-edge');
+    });
   });
 }
