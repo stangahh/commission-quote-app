@@ -1,0 +1,10 @@
+{
+  "name": "commission-quote-app",
+  "private": true,
+  "scripts": {
+    "lint:spec": "redocly lint contracts/commission-quote.openapi.yaml"
+  },
+  "devDependencies": {
+    "@redocly/cli": "^2.84.0"
+  }
+}

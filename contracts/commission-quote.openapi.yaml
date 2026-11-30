@@ -1,0 +1,161 @@
+openapi: 3.0.3
+info:
+  title: Commission Quote API
+  version: 1.0.0
+  description: >-
+    Vendor contract for the third-party Commission Quote API. The vendor API is
+    not yet live; this document is the agreed contract and is used to run a
+    local mock and to generate typed clients.
+servers:
+  - url: http://localhost:9000
+    description: Local mock
+security:
+  - ApiKeyAuth: []
+tags:
+  - name: quotes
+    description: Commission quote generation.
+paths:
+  /quotes:
+    post:
+      tags:
+        - quotes
+      operationId: createQuote
+      summary: Create a commission quote
+      description: Calculates the commission for the supplied loan details and returns a quote.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteRequest'
+      responses:
+        '200':
+          description: Quote generated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: api-key
+      description: Vendor-issued API key. Requests without a valid key are rejected with 401.
+  schemas:
+    RiskBand:
+      type: string
+      description: Risk classification of the loan.
+      enum:
+        - LOW
+        - MEDIUM
+        - HIGH
+      example: MEDIUM
+    QuoteRequest:
+      type: object
+      description: Loan details to quote on.
+      additionalProperties: false
+      required:
+        - loanAmount
+        - loanTermInMonths
+        - riskBand
+      properties:
+        loanAmount:
+          type: number
+          description: Loan principal in the loan currency.
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 10000000
+          example: 250000
+        loanTermInMonths:
+          type: integer
+          description: Loan term in whole months.
+          minimum: 1
+          maximum: 480
+          example: 360
+        riskBand:
+          $ref: '#/components/schemas/RiskBand'
+    QuoteResponse:
+      type: object
+      description: A generated commission quote.
+      required:
+        - quoteId
+        - commissionRate
+        - totalCommission
+      properties:
+        quoteId:
+          type: string
+          format: uuid
+          description: Unique identifier for the quote.
+          example: 3f2b8c1e-6d4a-4f7b-9c2e-1a5d8e9f0b12
+        commissionRate:
+          type: number
+          description: Commission rate as a decimal fraction, e.g. 0.02 = 2%.
+          minimum: 0
+          maximum: 1
+          example: 0.02
+        totalCommission:
+          type: number
+          description: Total commission in the loan currency, rounded to 2 decimal places.
+          minimum: 0
+          example: 5000.00
+    Error:
+      type: object
+      description: Error payload returned for all non-2xx responses.
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          description: Machine-readable error code.
+          example: INVALID_REQUEST
+        message:
+          type: string
+          description: Human-readable error description.
+          example: loanAmount must be greater than 0
+  responses:
+    BadRequest:
+      description: Invalid request; the body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: INVALID_REQUEST
+            message: loanAmount must be greater than 0
+    Unauthorized:
+      description: Missing or invalid api-key header.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: UNAUTHORIZED
+            message: Missing or invalid api-key header
+    InternalError:
+      description: Internal error in the quote service.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: INTERNAL_ERROR
+            message: An unexpected error occurred while generating the quote
+    ServiceUnavailable:
+      description: Service temporarily unavailable; the request may be retried.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: SERVICE_UNAVAILABLE
+            message: The quote service is temporarily unavailable, please retry

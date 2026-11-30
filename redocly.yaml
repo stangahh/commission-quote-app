@@ -1,0 +1,8 @@
+# info-license disabled: this is a private vendor contract, no public licence applies.
+# no-server-example.com disabled: the only server is the local mock on localhost;
+# the real vendor URL is not known yet and clients set their base URL at runtime.
+extends:
+  - recommended
+rules:
+  info-license: off
+  no-server-example.com: off
