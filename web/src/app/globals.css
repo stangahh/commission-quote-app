@@ -74,3 +74,23 @@ h1 {
   outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
+
+main.wide {
+  max-width: 64rem;
+}
+
+.intro p {
+  margin: 0 0 0.75rem;
+}
+
+.intro p:last-child {
+  margin-bottom: 0;
+}
+
+.intro code {
+  padding: 0.0625rem 0.25rem;
+  border-radius: calc(var(--radius) / 2);
+  background: var(--color-code-bg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.875em;
+}

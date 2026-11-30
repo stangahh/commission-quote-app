@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import type { Quote } from "@/lib/quote-api";
-import { fetchQuote } from "@/lib/quote-client";
+import { fetchQuote, fetchQuoteRaw, type FetchQuoteResult, type RequestDiagnostics } from "@/lib/quote-client";
 import {
   MAX_LOAN_AMOUNT,
   MAX_TERM_MONTHS,
@@ -10,11 +10,16 @@ import {
   type QuoteField,
   type QuoteInput,
 } from "@/lib/quote-schema";
-import { FIELDS, firstErrors, validate, type FormErrors, type FormValues } from "@/lib/parse-input";
+import { FIELDS, firstErrors, toNumber, validate, type FormErrors, type FormValues } from "@/lib/parse-input";
+import type { VendorScenario } from "@/lib/scenarios";
 import { QuoteResult } from "./QuoteResult";
 import styles from "./QuoteForm.module.css";
 
 type RequestError = { message: string; requestId?: string };
+
+// What send() posts: validated input normally, or whatever was typed when the
+// demo page skips client validation to show the server's.
+type QuoteRequest = { raw: false; input: QuoteInput } | { raw: true; body: Record<string, unknown> };
 
 const EMPTY_VALUES: FormValues = { loanAmount: "", loanTermInMonths: "", riskBand: "" };
 
@@ -24,18 +29,53 @@ const RISK_BAND_LABELS: Record<(typeof RISK_BANDS)[number], string> = {
   HIGH: "High",
 };
 
-export function QuoteForm() {
-  const [values, setValues] = useState<FormValues>(EMPTY_VALUES);
+export type QuoteFormProps = {
+  /** Demo only: sent as x-mock-scenario so the mock vendor behaves deterministically. */
+  scenario?: VendorScenario;
+  /** Demo only: skip client validation and send what was typed, to show the server's validation. */
+  skipClientValidation?: boolean;
+  /** Demo only: replaces fetch, to simulate failures the real stack can't produce on demand. */
+  fetchImpl?: typeof fetch;
+  initialValues?: Partial<FormValues>;
+  /** Demo only: shows the request id and vendor attempts under the result or error. */
+  showDiagnostics?: boolean;
+};
+
+/** Numbers where the text parses as one, otherwise the text itself; blanks are left out. */
+function toRawBody(values: FormValues): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  const numbers = {
+    loanAmount: toNumber(values.loanAmount, { currency: true }),
+    loanTermInMonths: toNumber(values.loanTermInMonths),
+  };
+  for (const [field, parsed] of Object.entries(numbers)) {
+    if (parsed === undefined) continue;
+    body[field] = Number.isNaN(parsed) ? values[field as QuoteField] : parsed;
+  }
+  if (values.riskBand !== "") body.riskBand = values.riskBand;
+  return body;
+}
+
+export function QuoteForm({
+  scenario,
+  skipClientValidation = false,
+  fetchImpl,
+  initialValues,
+  showDiagnostics = false,
+}: QuoteFormProps = {}) {
+  const [values, setValues] = useState<FormValues>(() => ({ ...EMPTY_VALUES, ...initialValues }));
   const [errors, setErrors] = useState<FormErrors>({});
   const [pending, setPending] = useState(false);
   const [requestError, setRequestError] = useState<RequestError | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
   // True once the inputs have changed since the quote on screen was generated.
   const [quoteIsStale, setQuoteIsStale] = useState(false);
+  // Set once a request completes; only rendered when showDiagnostics is on.
+  const [diagnostics, setDiagnostics] = useState<RequestDiagnostics | null>(null);
 
   const formRef = useRef<HTMLFormElement>(null);
   const controllerRef = useRef<AbortController | null>(null);
-  const lastInputRef = useRef<QuoteInput | null>(null);
+  const lastRequestRef = useRef<QuoteRequest | null>(null);
 
   // Abort any in-flight request on unmount.
   useEffect(() => () => controllerRef.current?.abort(), []);
@@ -47,17 +87,22 @@ export function QuoteForm() {
     if (element instanceof HTMLElement) element.focus();
   }
 
-  async function send(input: QuoteInput) {
+  async function send(request: QuoteRequest) {
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;
-    lastInputRef.current = input;
+    lastRequestRef.current = request;
     setPending(true);
     setRequestError(null);
+    setDiagnostics(null);
     setQuote(null); // The old quote doesn't belong to this request, whatever happens next.
 
     try {
-      const result = await fetchQuote(input, { signal: controller.signal });
+      const options = { signal: controller.signal, scenario, fetchImpl };
+      const result: FetchQuoteResult = request.raw
+        ? await fetchQuoteRaw(request.body, options)
+        : await fetchQuote(request.input, options);
+      setDiagnostics({ requestId: result.requestId, attempts: result.attempts });
       if (result.ok) {
         setQuote(result.quote);
         setQuoteIsStale(false);
@@ -83,13 +128,18 @@ export function QuoteForm() {
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (skipClientValidation) {
+      setErrors({});
+      void send({ raw: true, body: toRawBody(values) });
+      return;
+    }
     const { data, errors: nextErrors } = validate(values);
     showErrors(nextErrors);
-    if (data) void send(data);
+    if (data) void send({ raw: false, input: data });
   }
 
   function handleRetry() {
-    if (lastInputRef.current && !pending) void send(lastInputRef.current);
+    if (lastRequestRef.current && !pending) void send(lastRequestRef.current);
   }
 
   function handleChange(event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) {
@@ -99,7 +149,13 @@ export function QuoteForm() {
     setRequestError(null);
     setQuoteIsStale(true);
     // Once a field is showing an error, recheck it so the error clears as the user fixes it.
-    if (errors[field]) setErrors({ ...errors, [field]: validate(nextValues).errors[field] });
+    // Without client validation the error came from the server, so just clear it.
+    if (errors[field]) {
+      setErrors({
+        ...errors,
+        [field]: skipClientValidation ? undefined : validate(nextValues).errors[field],
+      });
+    }
   }
 
   function fieldProps(field: QuoteField, { hasHint = false } = {}) {
@@ -186,7 +242,22 @@ export function QuoteForm() {
       </form>
 
       <QuoteResult quote={quote} stale={quoteIsStale} />
+
+      {showDiagnostics && diagnostics && <Diagnostics {...diagnostics} />}
     </>
+  );
+}
+
+function Diagnostics({ requestId, attempts }: RequestDiagnostics) {
+  return (
+    <p className={styles.diagnostics} data-testid="diagnostics">
+      <span className={styles.diagnosticsLabel}>Request details:</span>{" "}
+      <span>
+        Reference: {requestId ? <code>{requestId}</code> : "none returned"}
+      </span>
+      <span aria-hidden="true"> · </span>
+      <span>Vendor attempts: {attempts ?? "not reported"}</span>
+    </p>
   );
 }
 
