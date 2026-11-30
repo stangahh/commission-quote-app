@@ -20,6 +20,7 @@ import {
   type FormValues,
 } from "@/lib/parse-input";
 import type { VendorScenario } from "@/lib/scenarios";
+import { CopyButton } from "./CopyButton";
 import { Diagnostics } from "./Diagnostics";
 import { Field } from "./Field";
 import { QuoteResult } from "./QuoteResult";
@@ -250,7 +251,8 @@ export function QuoteForm({
               <p className={styles.alertMessage}>{requestError.message}</p>
               {requestError.requestId && (
                 <p className={styles.requestId}>
-                  Reference: <code>{requestError.requestId}</code>
+                  Reference: <code>{requestError.requestId}</code>{" "}
+                  <CopyButton text={requestError.requestId} label="reference ID" />
                 </p>
               )}
               <button type="button" className={styles.retry} onClick={handleRetry} disabled={pending}>

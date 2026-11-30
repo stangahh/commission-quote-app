@@ -149,9 +149,14 @@
 }
 
 .requestId {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  align-items: center;
   margin: 0;
   color: var(--color-muted);
   font-size: 0.875rem;
+  overflow-wrap: anywhere;
 }
 
 .retry {

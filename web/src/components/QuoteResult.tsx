@@ -1,4 +1,5 @@
 import type { Quote } from "@/lib/quote-api";
+import { CopyButton } from "./CopyButton";
 import styles from "./QuoteResult.module.css";
 
 const percent = new Intl.NumberFormat("en-AU", {
@@ -35,8 +36,9 @@ export function QuoteResult({ quote, stale }: Props) {
           <dl className={styles.list}>
             <div className={styles.row}>
               <dt>Quote ID</dt>
-              <dd>
+              <dd className={styles.idValue}>
                 <code className={styles.quoteId}>{quote.quoteId}</code>
+                <CopyButton text={quote.quoteId} label="quote ID" />
               </dd>
             </div>
             <div className={styles.row}>
