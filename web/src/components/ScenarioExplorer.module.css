@@ -9,10 +9,14 @@
     align-items: start;
   }
 
-  /* Keep the form in view while scrolling the list. */
+  /* Keep the form in view while scrolling the list. Capped at the viewport and
+     scrollable itself, so the panel scrolls first (its result and diagnostics are
+     always reachable), then scrolling chains on to the page and the list. */
   .panel {
     position: sticky;
     top: 1rem;
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
   }
 }
 
