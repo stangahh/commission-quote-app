@@ -49,8 +49,8 @@ describe("ScenarioExplorer", () => {
     await user.click(screen.getByRole("radio", { name: "Invalid input caught in the browser" }));
 
     expect(within(panel).getByRole("heading", { name: "Invalid input caught in the browser" })).toBeInTheDocument();
-    expect(within(panel).getByLabelText("Loan amount")).toHaveValue("abc");
-    expect(within(panel).getByLabelText("Loan term (months)")).toHaveValue("12.5");
+    expect(within(panel).getByLabelText("Loan amount")).toHaveValue("0");
+    expect(within(panel).getByLabelText("Loan term (months)")).toHaveValue("481");
     expect(within(panel).getByLabelText("Risk band")).toHaveValue("");
 
     await user.click(screen.getByRole("radio", { name: "Success: High risk" }));
@@ -66,8 +66,8 @@ describe("ScenarioExplorer", () => {
 
     await user.click(within(panel).getByRole("button", { name: "Generate Quote" }));
 
-    expect(within(panel).getByText("Loan amount must be a number")).toBeInTheDocument();
-    expect(within(panel).getByText("Loan term must be a whole number of months")).toBeInTheDocument();
+    expect(within(panel).getByText("Loan amount must be greater than 0")).toBeInTheDocument();
+    expect(within(panel).getByText("Loan term can be at most 480 months")).toBeInTheDocument();
     expect(within(panel).getByText("Select a risk band")).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
   });

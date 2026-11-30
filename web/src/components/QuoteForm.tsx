@@ -10,7 +10,15 @@ import {
   type QuoteField,
   type QuoteInput,
 } from "@/lib/quote-schema";
-import { FIELDS, firstErrors, toNumber, validate, type FormErrors, type FormValues } from "@/lib/parse-input";
+import {
+  FIELDS,
+  firstErrors,
+  keepNumeric,
+  toNumber,
+  validate,
+  type FormErrors,
+  type FormValues,
+} from "@/lib/parse-input";
 import type { VendorScenario } from "@/lib/scenarios";
 import { QuoteResult } from "./QuoteResult";
 import styles from "./QuoteForm.module.css";
@@ -149,7 +157,9 @@ export function QuoteForm({
   }
 
   function handleChange(event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) {
-    setField(event.target.name as QuoteField, event.target.value);
+    const field = event.target.name as QuoteField;
+    // The number fields drop anything that isn't part of a number as it's typed or pasted.
+    setField(field, keepNumeric(field, event.target.value));
   }
 
   // Shared by typing and the term presets, so both clear and recheck errors the same way.

@@ -20,6 +20,18 @@ const DECIMAL = /^-?(\d+\.?\d*|\.\d+)$/;
 // Commas are allowed only as thousands separators: "250,000.50", not "2,50".
 const THOUSANDS = /^-?\d{1,3}(,\d{3})+(\.\d+)?$/;
 
+/**
+ * What a number field lets through as the user types or pastes: digits only for the term,
+ * digits and one decimal point (up to 2 places) for the amount. Anything else ("-", "$",
+ * ",", "e", letters) is dropped, so pasting "$250,000" gives "250000". Other fields pass through.
+ */
+export function keepNumeric(field: QuoteField, raw: string): string {
+  if (field === "loanTermInMonths") return raw.replace(/\D/g, "");
+  if (field !== "loanAmount") return raw;
+  const [whole, ...fraction] = raw.replace(/[^\d.]/g, "").split(".");
+  return fraction.length === 0 ? whole : `${whole}.${fraction.join("").slice(0, 2)}`;
+}
+
 /** "" -> undefined (missing), unparseable -> NaN (invalid), otherwise the number. */
 export function toNumber(raw: string, { currency = false } = {}): number | undefined {
   let text = raw.trim();

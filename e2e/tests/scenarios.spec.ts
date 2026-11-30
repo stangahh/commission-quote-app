@@ -115,7 +115,7 @@ async function submitAndCheck(page: Page, entry: ScenarioEntry) {
       const response = page.waitForResponse(`**${QUOTES_PATH}`);
       await p.submit.click();
       expect((await response).status()).toBe(400);
-      await expect(p.amount).toHaveAccessibleDescription(/Loan amount must be greater than 0/);
+      await expect(p.amount).toHaveAccessibleDescription(/Loan amount can be at most \$10,000,000/);
       await expect(p.term).toHaveAccessibleDescription(/Loan term can be at most 480 months/);
       await expect(p.amount).toHaveAttribute("aria-invalid", "true");
       await expect(p.term).toHaveAttribute("aria-invalid", "true");
@@ -130,8 +130,8 @@ async function submitAndCheck(page: Page, entry: ScenarioEntry) {
 
     case "client-validation": {
       await p.submit.click();
-      await expect(p.amount).toHaveAccessibleDescription(/Loan amount must be a number/);
-      await expect(p.term).toHaveAccessibleDescription(/Loan term must be a whole number of months/);
+      await expect(p.amount).toHaveAccessibleDescription(/Loan amount must be greater than 0/);
+      await expect(p.term).toHaveAccessibleDescription(/Loan term can be at most 480 months/);
       await expect(p.band).toHaveAccessibleDescription("Select a risk band");
       await expect(p.amount).toBeFocused();
       await expect(p.alert).toHaveCount(0);
@@ -235,15 +235,13 @@ test("Try again repeats the request and fails the same way (unavailable)", async
 test.describe("layout at 1280x720", () => {
   test.use({ viewport: { width: 1280, height: 720 } });
 
-  test("after a success, the chips, the panel heading and the total are all above the fold", async ({
-    page,
-  }) => {
+  test("the button, chips, panel heading and total all stay above the fold", async ({ page }) => {
     await gotoHydrated(page, "/scenarios?scenario=success-medium");
     const picker = page.getByRole("group", { name: "Scenario", exact: true });
     const p = panel(page);
-    // Enter in a field submits the form without scrolling. Clicking the button would make
-    // Playwright scroll it into view first: at 720px tall it sits just below the fold.
-    await p.amount.press("Enter");
+    // Checked before clicking: Playwright would otherwise scroll the button into view itself.
+    await expect(p.submit).toBeInViewport({ ratio: 1 });
+    await p.submit.click();
     await expectQuote(page, "MEDIUM");
 
     expect(await page.evaluate(() => window.scrollY)).toBe(0);

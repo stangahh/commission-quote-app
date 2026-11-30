@@ -109,9 +109,10 @@ test("the 30 yrs preset fills 360 months and the quote renders", async ({ page }
   await expectQuote(page, "MEDIUM");
 });
 
-test('accepts a currency-formatted amount ("$250,000")', async ({ page }) => {
+test('strips a pasted "$250,000" down to the number', async ({ page }) => {
   const request = page.waitForRequest(`**${QUOTES_PATH}`);
   await fill(page, "$250,000", "360", "MEDIUM");
+  await expect(form(page).amount).toHaveValue("250000");
   await form(page).submit.click();
   expect((await request).postDataJSON()).toEqual({ loanAmount: 250000, loanTermInMonths: 360, riskBand: "MEDIUM" });
   await expectQuote(page, "MEDIUM");
@@ -133,10 +134,18 @@ test("an empty submit shows all three errors, focuses Loan amount and sends noth
   expect(requests).toEqual([]);
 });
 
+test("the amount and term fields only accept numbers", async ({ page }) => {
+  const f = form(page);
+  await f.amount.pressSequentially("-a$1e2,0.505");
+  await f.term.pressSequentially("1x2.5 yrs");
+  await expect(f.amount).toHaveValue("120.50");
+  await expect(f.term).toHaveValue("125");
+});
+
 const INVALID_INPUTS = [
-  { field: "amount", value: "abc", message: "Loan amount must be a number" },
-  { field: "amount", value: "-5", message: "Loan amount must be greater than 0" },
-  { field: "term", value: "12.5", message: "Loan term must be a whole number of months" },
+  { field: "amount", value: "0", message: "Loan amount must be greater than 0" },
+  { field: "amount", value: "20000000", message: "Loan amount can be at most \\$10,000,000" },
+  { field: "term", value: "481", message: "Loan term can be at most 480 months" },
 ] as const;
 
 for (const { field, value, message } of INVALID_INPUTS) {

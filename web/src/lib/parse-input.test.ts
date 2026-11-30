@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { firstErrors, toNumber, validate, type FormValues } from "./parse-input";
+import { firstErrors, keepNumeric, toNumber, validate, type FormValues } from "./parse-input";
 
 const valid: FormValues = { loanAmount: "250000", loanTermInMonths: "360", riskBand: "MEDIUM" };
 
@@ -94,5 +94,33 @@ describe("firstErrors", () => {
 
   it("returns nothing when there are no field errors", () => {
     expect(firstErrors()).toEqual({});
+  });
+});
+
+describe("keepNumeric", () => {
+  it.each([
+    ["250000", "250000"],
+    ["$250,000", "250000"],
+    ["250000.505", "250000.50"],
+    ["1.2.3", "1.23"],
+    ["-5", "5"],
+    ["1e3", "13"],
+    ["abc", ""],
+    [".5", ".5"],
+  ])("amount %j becomes %j", (raw, expected) => {
+    expect(keepNumeric("loanAmount", raw)).toBe(expected);
+  });
+
+  it.each([
+    ["360", "360"],
+    ["12.5", "125"],
+    ["ten", ""],
+    ["3 6 0", "360"],
+  ])("term %j becomes %j", (raw, expected) => {
+    expect(keepNumeric("loanTermInMonths", raw)).toBe(expected);
+  });
+
+  it("leaves the risk band alone", () => {
+    expect(keepNumeric("riskBand", "MEDIUM")).toBe("MEDIUM");
   });
 });
