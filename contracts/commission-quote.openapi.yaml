@@ -107,7 +107,7 @@ components:
           description: Total commission in the loan currency, rounded to 2 decimal places.
           minimum: 0
           example: 5000.00
-    Error:
+    ApiError:
       type: object
       description: Error payload returned for all non-2xx responses.
       required:
@@ -128,7 +128,7 @@ components:
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
+            $ref: '#/components/schemas/ApiError'
           example:
             code: INVALID_REQUEST
             message: loanAmount must be greater than 0
@@ -137,7 +137,7 @@ components:
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
+            $ref: '#/components/schemas/ApiError'
           example:
             code: UNAUTHORIZED
             message: Missing or invalid api-key header
@@ -146,7 +146,7 @@ components:
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
+            $ref: '#/components/schemas/ApiError'
           example:
             code: INTERNAL_ERROR
             message: An unexpected error occurred while generating the quote
@@ -155,7 +155,7 @@ components:
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
+            $ref: '#/components/schemas/ApiError'
           example:
             code: SERVICE_UNAVAILABLE
             message: The quote service is temporarily unavailable, please retry
