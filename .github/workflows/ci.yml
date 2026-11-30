@@ -80,7 +80,12 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: e2e/package-lock.json
+          cache-dependency-path: |
+            e2e/package-lock.json
+            web/package-lock.json
+      # The specs import shared catalogue and messages from web/src, which need web's deps (zod).
+      - name: Install web dependencies
+        run: npm --prefix web ci
       - name: Install Playwright
         working-directory: e2e
         run: |
