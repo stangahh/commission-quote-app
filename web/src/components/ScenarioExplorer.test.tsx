@@ -16,14 +16,14 @@ function setup(initialScenarioId?: string) {
 }
 
 describe("ScenarioExplorer", () => {
-  it("renders every catalogue entry as a radio with its description", () => {
+  it("renders every catalogue entry as a compact chip radio named by its full label", () => {
     setup();
 
     const group = screen.getByRole("group", { name: "Scenario" });
     expect(within(group).getAllByRole("radio")).toHaveLength(SCENARIO_CATALOGUE.length);
     for (const entry of SCENARIO_CATALOGUE) {
       const radio = within(group).getByRole("radio", { name: entry.label });
-      expect(radio).toHaveAccessibleDescription(entry.description);
+      expect(radio.closest("label")).toHaveTextContent(entry.chip);
     }
   });
 

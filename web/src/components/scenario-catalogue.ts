@@ -14,6 +14,8 @@ export type ScenarioKind =
 export type ScenarioEntry = {
   id: string;
   label: string;
+  /** Short text for the compact chip; `label` stays the accessible name. */
+  chip: string;
   /** What is simulated, and by which layer. */
   description: string;
   /** Shown to the user, e.g. "502: The quote service is temporarily unavailable." */
@@ -113,6 +115,7 @@ function success(band: "LOW" | "MEDIUM" | "HIGH", rate: string, total: string): 
   return {
     id: `success-${band.toLowerCase()}`,
     label: `Success: ${name} risk`,
+    chip: name,
     description: `No scenario header. The route calls vendor-edge, which proxies to the Specmatic mock; it returns the ${band} example from the contract.`,
     expected: `200: a quote with a ${rate} commission rate and ${total} total commission. Vendor attempts: 1.`,
     expectedAttempts: 1,
@@ -127,6 +130,7 @@ export const SCENARIO_CATALOGUE: readonly ScenarioEntry[] = [
   success("HIGH", "2.75%", "$6,875.00"),
   {
     id: "slow",
+    chip: "Slow",
     label: "Slow vendor",
     description: "vendor-edge waits about 1.5s before proxying to the Specmatic mock. Within our timeout, so it still succeeds.",
     expected: "The loading state shows for about 1.5s, then 200 with the Medium quote. Vendor attempts: 1.",
@@ -137,6 +141,7 @@ export const SCENARIO_CATALOGUE: readonly ScenarioEntry[] = [
   },
   {
     id: "flaky-once",
+    chip: "Flaky once",
     label: "Flaky vendor (fails once)",
     description: "vendor-edge returns 503 on the first attempt and proxies the retry to the Specmatic mock. Our route retries once.",
     expected: "200 with the Medium quote. Vendor attempts: 2.",
@@ -147,6 +152,7 @@ export const SCENARIO_CATALOGUE: readonly ScenarioEntry[] = [
   },
   {
     id: "unavailable",
+    chip: "Unavailable",
     label: "Vendor unavailable",
     description: "vendor-edge returns 503 on every attempt. Our route retries once, then gives up.",
     expected: `502: ${MESSAGES.unavailable} Vendor attempts: 2.`,
@@ -158,6 +164,7 @@ export const SCENARIO_CATALOGUE: readonly ScenarioEntry[] = [
   },
   {
     id: "server-error",
+    chip: "Server error",
     label: "Vendor server error",
     description: "vendor-edge returns 500. Our route doesn't retry a 500, only a 503.",
     expected: `502: ${MESSAGES.unavailable} Vendor attempts: 1.`,
@@ -169,6 +176,7 @@ export const SCENARIO_CATALOGUE: readonly ScenarioEntry[] = [
   },
   {
     id: "unauthorized",
+    chip: "Bad api-key",
     label: "Vendor rejects our api-key",
     description: "vendor-edge returns 401, as if our api-key were wrong. Our route reports it as VENDOR_AUTH.",
     expected: `502: ${MESSAGES.auth} Vendor attempts: 1.`,
@@ -180,6 +188,7 @@ export const SCENARIO_CATALOGUE: readonly ScenarioEntry[] = [
   },
   {
     id: "rejected",
+    chip: "Rejected",
     label: "Vendor rejects the request",
     description: "vendor-edge returns 400, as if our validation had drifted from the vendor's. Our route reports it as VENDOR_REJECTED.",
     expected: `502: ${MESSAGES.rejected} Vendor attempts: 1.`,
@@ -191,6 +200,7 @@ export const SCENARIO_CATALOGUE: readonly ScenarioEntry[] = [
   },
   {
     id: "bad-response",
+    chip: "Bad contract",
     label: "Vendor breaks the contract",
     description: "vendor-edge returns 200 with a body that fails our schema (a non-UUID id and a string rate).",
     expected: `502: ${MESSAGES.badResponse} Vendor attempts: 1.`,
@@ -202,6 +212,7 @@ export const SCENARIO_CATALOGUE: readonly ScenarioEntry[] = [
   },
   {
     id: "empty-response",
+    chip: "No body",
     label: "Vendor returns no body",
     description: "vendor-edge returns 204 with no body, which our route treats as a broken response.",
     expected: `502: ${MESSAGES.badResponse} Vendor attempts: 1.`,
@@ -213,6 +224,7 @@ export const SCENARIO_CATALOGUE: readonly ScenarioEntry[] = [
   },
   {
     id: "timeout",
+    chip: "Timeout",
     label: "Vendor times out",
     description: "vendor-edge holds the response past our vendor timeout (3s by default). Our route aborts and doesn't retry.",
     expected: `504 after about 3s: ${MESSAGES.timeout} Vendor attempts: 1.`,
@@ -224,6 +236,7 @@ export const SCENARIO_CATALOGUE: readonly ScenarioEntry[] = [
   },
   {
     id: "client-validation",
+    chip: "Browser",
     label: "Invalid input caught in the browser",
     description: "Prefilled with values the form's own validation rejects. Nothing is sent to the server.",
     expected: "Field errors on all three fields, focus on Loan amount, and no request.",
@@ -232,6 +245,7 @@ export const SCENARIO_CATALOGUE: readonly ScenarioEntry[] = [
   },
   {
     id: "server-validation",
+    chip: "Server",
     label: "Invalid input caught by the server",
     description: "Client validation is switched off, so values that parse but break the rules reach our route, which validates them with the same schema.",
     expected: "400: field errors from the server on Loan amount and Loan term. The vendor isn't called.",
@@ -241,6 +255,7 @@ export const SCENARIO_CATALOGUE: readonly ScenarioEntry[] = [
   },
   {
     id: "server-unreachable",
+    chip: "Unreachable",
     label: "Server unreachable (simulated in the browser)",
     description: "fetch is replaced in the browser and rejects with a TypeError, as if the network were down or our server unreachable.",
     expected: `No response: ${MESSAGES.generic}`,
@@ -251,6 +266,7 @@ export const SCENARIO_CATALOGUE: readonly ScenarioEntry[] = [
   },
   {
     id: "server-crash",
+    chip: "Server crash",
     label: "Server crash (simulated in the browser)",
     description: "fetch is replaced in the browser and returns a 500 INTERNAL_ERROR body shaped like our API's, as if our route had thrown.",
     expected: `500: ${MESSAGES.internal}`,
@@ -261,6 +277,7 @@ export const SCENARIO_CATALOGUE: readonly ScenarioEntry[] = [
   },
   {
     id: "gateway-error",
+    chip: "Gateway HTML",
     label: "Gateway error page (simulated in the browser)",
     description: "fetch is replaced in the browser and returns a 502 HTML page, as if a proxy in front of our server had answered.",
     expected: `502 (HTML, not JSON): ${MESSAGES.generic}`,

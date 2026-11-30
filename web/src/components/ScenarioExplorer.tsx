@@ -6,13 +6,21 @@ import {
   DEFAULT_SCENARIO_ID,
   findScenario,
   SCENARIO_CATALOGUE,
-  SCENARIO_KIND_LABELS,
   type ScenarioEntry,
-  type ScenarioKind,
 } from "./scenario-catalogue";
 import styles from "./ScenarioExplorer.module.css";
 
-const KINDS = Object.keys(SCENARIO_KIND_LABELS) as ScenarioKind[];
+// Compact chip rows. Each chip is a real radio (keyboard and screen-reader friendly);
+// its accessible name is the full label, its visible text the short chip.
+const ROWS: { label: string; matches: (entry: ScenarioEntry) => boolean }[] = [
+  { label: "Success", matches: (e) => e.kind === "vendor" && !e.vendorScenario },
+  { label: "Vendor", matches: (e) => e.kind === "vendor" && Boolean(e.vendorScenario) },
+  {
+    label: "Validation",
+    matches: (e) => e.kind === "client-validation" || e.kind === "server-validation",
+  },
+  { label: "Simulated", matches: (e) => e.kind === "browser-simulated" },
+];
 
 type Props = {
   /** From ?scenario= so a scenario can be linked to directly. Unknown ids fall back to the default. */
@@ -36,19 +44,25 @@ export function ScenarioExplorer({ initialScenarioId }: Props) {
     <div className={styles.layout}>
       <fieldset className={styles.picker}>
         <legend className={styles.legend}>Scenario</legend>
-        {KINDS.map((kind) => (
-          <fieldset key={kind} className={styles.group}>
-            <legend className={styles.groupLegend}>{SCENARIO_KIND_LABELS[kind]}</legend>
-            <ul className={styles.list}>
-              {SCENARIO_CATALOGUE.filter((entry) => entry.kind === kind).map((entry) => (
-                <ScenarioOption
-                  key={entry.id}
-                  entry={entry}
-                  checked={entry.id === selected.id}
-                  onChange={handleChange}
-                />
+        {ROWS.map((row) => (
+          <fieldset key={row.label} className={styles.row}>
+            <legend className={styles.rowLegend}>{row.label}</legend>
+            <div className={styles.chips}>
+              {SCENARIO_CATALOGUE.filter(row.matches).map((entry) => (
+                <label key={entry.id} className={styles.chip}>
+                  <input
+                    type="radio"
+                    name="scenario"
+                    value={entry.id}
+                    checked={entry.id === selected.id}
+                    onChange={handleChange}
+                    aria-label={entry.label}
+                    className={styles.chipInput}
+                  />
+                  {entry.chip}
+                </label>
               ))}
-            </ul>
+            </div>
           </fieldset>
         ))}
       </fieldset>
@@ -76,38 +90,5 @@ export function ScenarioExplorer({ initialScenarioId }: Props) {
         />
       </section>
     </div>
-  );
-}
-
-type OptionProps = {
-  entry: ScenarioEntry;
-  checked: boolean;
-  onChange: (event: ChangeEvent<HTMLInputElement>) => void;
-};
-
-function ScenarioOption({ entry, checked, onChange }: OptionProps) {
-  const inputId = `scenario-${entry.id}`;
-  const descriptionId = `${inputId}-description`;
-  return (
-    <li className={checked ? `${styles.option} ${styles.checked}` : styles.option}>
-      <input
-        type="radio"
-        id={inputId}
-        name="scenario"
-        value={entry.id}
-        checked={checked}
-        onChange={onChange}
-        aria-describedby={descriptionId}
-        className={styles.radio}
-      />
-      <div className={styles.optionText}>
-        <label htmlFor={inputId} className={styles.optionLabel}>
-          {entry.label}
-        </label>
-        <p id={descriptionId} className={styles.optionDescription}>
-          {entry.description}
-        </p>
-      </div>
-    </li>
   );
 }
