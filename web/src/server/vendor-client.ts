@@ -3,7 +3,7 @@ import { ZodError } from "zod";
 import { createClient, createConfig } from "@/generated/vendor/client";
 import { createQuote } from "@/generated/vendor/sdk.gen";
 import { zQuoteResponse } from "@/generated/vendor/zod.gen";
-import type { Quote } from "@/lib/quote-api";
+import { REQUEST_ID_HEADER, type Quote } from "@/lib/quote-api";
 import type { QuoteInput } from "@/lib/quote-schema";
 import { SCENARIO_HEADER, type VendorScenario } from "@/lib/scenarios";
 import { loadVendorConfig, type VendorConfig } from "./config";
@@ -18,18 +18,16 @@ type AttemptResult =
 // `attempts` is how many HTTP calls were made: 1, or 2 after a retry.
 export type VendorResult = AttemptResult & { attempts: number };
 
-export type VendorClientDeps = {
+type VendorClientDeps = {
   config?: VendorConfig;
   retryDelayMs?: number;
   fetch?: typeof fetch;
 };
 
 export type RequestQuoteOptions = {
-  // Sent as x-request-id on every attempt (the same id on the retry), so vendor
-  // logs can be correlated with ours. Defaults to a fresh UUID.
+  // Sent as x-request-id on every attempt (the same id on the retry). Defaults to a fresh UUID.
   requestId?: string;
-  // Demo-only: forwarded as x-mock-scenario. The route passes one only when
-  // ENABLE_DEMO_SCENARIOS=true; otherwise the header is never sent.
+  // Demo-only: sent as x-mock-scenario (see scenarios.ts).
   scenario?: VendorScenario;
 };
 
@@ -41,8 +39,8 @@ type Attempt = Awaited<ReturnType<typeof createQuote<false>>>;
 
 export async function requestQuote(
   input: QuoteInput,
+  options: RequestQuoteOptions,
   deps: VendorClientDeps = {},
-  options: RequestQuoteOptions = {},
 ): Promise<VendorResult> {
   const config = deps.config ?? loadVendorConfig();
   const retryDelayMs = deps.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
@@ -56,11 +54,9 @@ export async function requestQuote(
     }),
   );
 
-  // Extra headers outside the vendor spec. x-mock-scenario is understood only by
-  // vendor-edge (our mock vendor) and is never sent unless a scenario was passed,
-  // which the route does only when the demo-scenarios flag is on.
+  // Extra headers outside the vendor spec.
   const headers: Record<string, string> = {
-    "x-request-id": options.requestId ?? crypto.randomUUID(),
+    [REQUEST_ID_HEADER]: options.requestId ?? crypto.randomUUID(),
     ...(options.scenario ? { [SCENARIO_HEADER]: options.scenario } : {}),
   };
 
@@ -126,7 +122,7 @@ function classify({ data, error, response }: Attempt): AttemptResult {
 }
 
 function fail(kind: VendorFailureKind, status?: number): AttemptResult {
-  return status === undefined ? { ok: false, kind } : { ok: false, kind, status };
+  return { ok: false, kind, status };
 }
 
 function isTimeout(error: unknown): boolean {

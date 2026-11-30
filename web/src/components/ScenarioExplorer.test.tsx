@@ -1,7 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MESSAGES, SCENARIO_CATALOGUE } from "./scenario-catalogue";
+import { MESSAGES } from "@/lib/messages";
+import { SCENARIO_CATALOGUE } from "./scenario-catalogue";
 import { ScenarioExplorer } from "./ScenarioExplorer";
 
 afterEach(() => {

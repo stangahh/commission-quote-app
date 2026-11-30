@@ -11,13 +11,13 @@ export type Quote = {
 };
 
 export type ApiErrorCode =
-  | "INVALID_INPUT" // 400: request failed our validation
-  | "VENDOR_REJECTED" // 502: vendor returned 400 (our validation has drifted from theirs)
-  | "VENDOR_AUTH" // 502: vendor returned 401 (misconfigured key)
-  | "VENDOR_UNAVAILABLE" // 502: vendor 5xx or unreachable after retry
-  | "VENDOR_BAD_RESPONSE" // 502: vendor response failed schema validation
-  | "VENDOR_TIMEOUT" // 504: vendor did not respond in time
-  | "INTERNAL_ERROR"; // 500: anything unexpected
+  | "INVALID_INPUT"
+  | "VENDOR_REJECTED"
+  | "VENDOR_AUTH"
+  | "VENDOR_UNAVAILABLE"
+  | "VENDOR_BAD_RESPONSE"
+  | "VENDOR_TIMEOUT"
+  | "INTERNAL_ERROR";
 
 export type ApiErrorBody = {
   error: {

@@ -5,6 +5,8 @@ import { z } from "zod";
 // the vendor client checks at compile time that the two stay compatible.
 
 export const RISK_BANDS = ["LOW", "MEDIUM", "HIGH"] as const;
+export type RiskBand = (typeof RISK_BANDS)[number];
+export const RISK_BAND_LABELS: Record<RiskBand, string> = { LOW: "Low", MEDIUM: "Medium", HIGH: "High" };
 export const MAX_LOAN_AMOUNT = 10_000_000;
 export const MAX_TERM_MONTHS = 480;
 
@@ -12,7 +14,9 @@ export const quoteInputSchema = z.strictObject({
   loanAmount: z
     .number({ error: "Enter a loan amount" })
     .gt(0, { error: "Loan amount must be greater than 0" })
-    .lte(MAX_LOAN_AMOUNT, { error: "Loan amount can be at most $10,000,000" }),
+    .lte(MAX_LOAN_AMOUNT, {
+      error: `Loan amount can be at most $${MAX_LOAN_AMOUNT.toLocaleString("en-AU")}`,
+    }),
   loanTermInMonths: z
     .number({ error: "Enter a loan term" })
     .int({ error: "Loan term must be a whole number of months" })

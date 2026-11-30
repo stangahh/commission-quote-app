@@ -5,7 +5,7 @@ import type { FetchQuoteResult } from "@/lib/quote-client";
 import { fetchQuote } from "@/lib/quote-client";
 import { QuoteForm } from "./QuoteForm";
 
-vi.mock("@/lib/quote-client", () => ({ fetchQuote: vi.fn(), fetchQuoteRaw: vi.fn() }));
+vi.mock("@/lib/quote-client", () => ({ fetchQuote: vi.fn() }));
 
 const mockFetchQuote = vi.mocked(fetchQuote);
 

@@ -64,12 +64,11 @@ beforeEach(() => {
   calls = [];
 });
 
-function call(overrides: Partial<VendorConfig> = {}, options?: RequestQuoteOptions) {
-  return requestQuote(
-    input,
-    { config: { baseUrl, apiKey: API_KEY, timeoutMs: 1000, ...overrides }, retryDelayMs: 0 },
-    options,
-  );
+function call(overrides: Partial<VendorConfig> = {}, options: RequestQuoteOptions = {}) {
+  return requestQuote(input, options, {
+    config: { baseUrl, apiKey: API_KEY, timeoutMs: 1000, ...overrides },
+    retryDelayMs: 0,
+  });
 }
 
 describe("requestQuote", () => {
@@ -147,7 +146,7 @@ describe("requestQuote", () => {
     await new Promise((resolve) => closed.close(resolve));
 
     const fetchSpy = vi.fn(fetch);
-    const result = await requestQuote(input, {
+    const result = await requestQuote(input, {}, {
       config: { baseUrl: `http://127.0.0.1:${port}`, apiKey: API_KEY, timeoutMs: 1000 },
       retryDelayMs: 0,
       fetch: fetchSpy,

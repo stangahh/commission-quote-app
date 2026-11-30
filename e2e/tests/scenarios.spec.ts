@@ -1,12 +1,12 @@
 import type { Page } from "@playwright/test";
-// Imported straight from the app, so the table can't drift from what the page shows. Its
-// imports from @/lib are type-only and erased, so this pulls in no React or app runtime.
+// Imported straight from the app, so the table can't drift from what the page shows. They
+// pull in only plain modules (the catalogue, messages, zod), no React.
 import {
   DEFAULT_SCENARIO_ID,
-  MESSAGES,
   SCENARIO_CATALOGUE,
   type ScenarioEntry,
 } from "../../web/src/components/scenario-catalogue";
+import { MESSAGES } from "../../web/src/lib/messages";
 import { BAND_QUOTES, expect, gotoHydrated, QUOTES_PATH, recordQuoteRequests, test, type Band } from "./support";
 
 // Every entry on /scenarios, generated from the catalogue: select it, submit, and check the

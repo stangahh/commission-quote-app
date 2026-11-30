@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchQuote, fetchQuoteRaw, GENERIC_ERROR_MESSAGE } from "./quote-client";
+import { MESSAGES } from "./messages";
+import { fetchQuote } from "./quote-client";
 
 const INPUT = { loanAmount: 250000, loanTermInMonths: 360, riskBand: "MEDIUM" } as const;
 const QUOTE = { quoteId: "q_123", commissionRate: 0.0275, totalCommission: 6875 };
@@ -61,13 +62,13 @@ describe("fetchQuote", () => {
   it("returns the generic message for a non-JSON error body", async () => {
     stubFetch(async () => new Response("<html>Bad Gateway</html>", { status: 502 }));
 
-    await expect(fetchQuote(INPUT)).resolves.toEqual({ ok: false, message: GENERIC_ERROR_MESSAGE });
+    await expect(fetchQuote(INPUT)).resolves.toEqual({ ok: false, message: MESSAGES.generic });
   });
 
   it("returns the generic message for an unexpected JSON shape", async () => {
     stubFetch(async () => json(500, { oops: true }));
 
-    await expect(fetchQuote(INPUT)).resolves.toEqual({ ok: false, message: GENERIC_ERROR_MESSAGE });
+    await expect(fetchQuote(INPUT)).resolves.toEqual({ ok: false, message: MESSAGES.generic });
   });
 
   it("returns the generic message when fetch rejects", async () => {
@@ -75,7 +76,7 @@ describe("fetchQuote", () => {
       throw new TypeError("Failed to fetch");
     });
 
-    await expect(fetchQuote(INPUT)).resolves.toEqual({ ok: false, message: GENERIC_ERROR_MESSAGE });
+    await expect(fetchQuote(INPUT)).resolves.toEqual({ ok: false, message: MESSAGES.generic });
   });
 
   it("re-throws when the request is aborted", async () => {
@@ -147,7 +148,7 @@ describe("fetchQuote", () => {
 
     await expect(fetchQuote(INPUT)).resolves.toEqual({
       ok: false,
-      message: GENERIC_ERROR_MESSAGE,
+      message: MESSAGES.generic,
       requestId: "req-2",
       attempts: 1,
     });
@@ -159,11 +160,11 @@ describe("fetchQuote", () => {
     await expect(fetchQuote(INPUT)).resolves.toEqual({ ok: true, quote: QUOTE });
   });
 
-  it("fetchQuoteRaw sends an unvalidated body as-is", async () => {
+  it("fetchQuote sends an unvalidated body as-is", async () => {
     const fetchMock = stubFetch(async () => json(200, QUOTE));
     const body = { loanAmount: -5, loanTermInMonths: 481, riskBand: "LOW" };
 
-    await fetchQuoteRaw(body);
+    await fetchQuote(body);
 
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(JSON.parse(init.body as string)).toEqual(body);

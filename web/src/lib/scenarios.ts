@@ -1,8 +1,9 @@
 // Deterministic vendor scenarios for the /scenarios demo page and the E2E tests.
 // The browser sends one in SCENARIO_HEADER; the /api/quotes route forwards it to the
 // vendor only when ENABLE_DEMO_SCENARIOS=true and the value is in this allowlist.
-// vendor-edge (the mock vendor) then responds with exactly that behaviour. The real
-// vendor will never see this header, because production leaves the flag off.
+// vendor-edge (the mock vendor) then responds with exactly that behaviour. With the flag
+// off the header is ignored entirely (not validated, not forwarded, not logged), so the
+// real vendor never sees it.
 
 export const SCENARIO_HEADER = "x-mock-scenario";
 

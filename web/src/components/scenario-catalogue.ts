@@ -1,4 +1,7 @@
+import { MESSAGES } from "@/lib/messages";
 import type { FormValues } from "@/lib/parse-input";
+import { REQUEST_ID_HEADER } from "@/lib/quote-api";
+import { RISK_BAND_LABELS, type RiskBand } from "@/lib/quote-schema";
 import type { VendorScenario } from "@/lib/scenarios";
 
 // Every success and failure the quote form can show, for the /scenarios demo page
@@ -31,26 +34,6 @@ export type ScenarioEntry = {
   skipClientValidation?: boolean;
   fetchImpl?: typeof fetch;
 };
-
-export const SCENARIO_KIND_LABELS: Record<ScenarioKind, string> = {
-  vendor: "Real stack: vendor behaviour",
-  "client-validation": "Client-side validation",
-  "server-validation": "Server-side validation",
-  "browser-simulated": "Simulated in the browser",
-};
-
-// These mirror src/server/errors.ts (a test checks they stay in step). They are
-// copied rather than imported so no server module ends up in the client bundle.
-export const MESSAGES = {
-  unavailable: "The quote service is temporarily unavailable. Please try again.",
-  auth: "We couldn't connect to the quote service. Please contact support if this continues.",
-  rejected: "The quote service couldn't process these loan details. Please check them and try again.",
-  badResponse: "The quote service returned an unexpected response. Please try again.",
-  timeout: "The quote service took too long to respond. Please try again.",
-  internal: "Something went wrong on our side. Please try again.",
-  // GENERIC_ERROR_MESSAGE in src/lib/quote-client.ts.
-  generic: "Couldn't reach the server. Check your connection and try again.",
-} as const;
 
 const VALID: FormValues = { loanAmount: "250000", loanTermInMonths: "360", riskBand: "MEDIUM" };
 
@@ -94,7 +77,7 @@ const crashFetch: typeof fetch = (_input, init) =>
         }),
         {
           status: 500,
-          headers: { "Content-Type": "application/json", "x-request-id": SIMULATED_REQUEST_ID },
+          headers: { "Content-Type": "application/json", [REQUEST_ID_HEADER]: SIMULATED_REQUEST_ID },
         },
       ),
   );
@@ -110,130 +93,135 @@ const gatewayErrorFetch: typeof fetch = (_input, init) =>
       }),
   );
 
-function success(band: "LOW" | "MEDIUM" | "HIGH", rate: string, total: string): ScenarioEntry {
-  const name = band.charAt(0) + band.slice(1).toLowerCase();
-  return {
+/** An entry that goes through the real stack; the form starts with valid input unless told otherwise. */
+function vendor(entry: Omit<ScenarioEntry, "kind" | "initialValues"> & { initialValues?: FormValues }): ScenarioEntry {
+  return { initialValues: VALID, ...entry, kind: "vendor" };
+}
+
+/** A vendor scenario that ends in an error, so `expected` follows from the status, message and attempts. */
+function vendorFailure({
+  status,
+  message,
+  attempts,
+  ...entry
+}: Omit<ScenarioEntry, "kind" | "initialValues" | "expected" | "expectedMessage" | "expectedAttempts"> & {
+  status: string;
+  message: string;
+  attempts: number;
+}): ScenarioEntry {
+  return vendor({
+    ...entry,
+    expected: `${status}: ${message} Vendor attempts: ${attempts}.`,
+    expectedMessage: message,
+    expectedAttempts: attempts,
+  });
+}
+
+function success(band: RiskBand, rate: string, total: string): ScenarioEntry {
+  const name = RISK_BAND_LABELS[band];
+  return vendor({
     id: `success-${band.toLowerCase()}`,
     label: `Success: ${name} risk`,
     chip: name,
     description: `No scenario header. The route calls vendor-edge, which proxies to the Specmatic mock; it returns the ${band} example from the contract.`,
     expected: `200: a quote with a ${rate} commission rate and ${total} total commission. Vendor attempts: 1.`,
     expectedAttempts: 1,
-    kind: "vendor",
     initialValues: { ...VALID, riskBand: band },
-  };
+  });
 }
 
 export const SCENARIO_CATALOGUE: readonly ScenarioEntry[] = [
   success("LOW", "1.50%", "$3,750.00"),
   success("MEDIUM", "2.00%", "$5,000.00"),
   success("HIGH", "2.75%", "$6,875.00"),
-  {
+  vendor({
     id: "slow",
     chip: "Slow",
     label: "Slow vendor",
     description: "vendor-edge waits about 1.5s before proxying to the Specmatic mock. Within our timeout, so it still succeeds.",
     expected: "The loading state shows for about 1.5s, then 200 with the Medium quote. Vendor attempts: 1.",
     expectedAttempts: 1,
-    kind: "vendor",
     vendorScenario: "slow",
-    initialValues: VALID,
-  },
-  {
+  }),
+  vendor({
     id: "flaky-once",
     chip: "Flaky once",
     label: "Flaky vendor (fails once)",
     description: "vendor-edge returns 503 on the first attempt and proxies the retry to the Specmatic mock. Our route retries once.",
     expected: "200 with the Medium quote. Vendor attempts: 2.",
     expectedAttempts: 2,
-    kind: "vendor",
     vendorScenario: "flaky-once",
-    initialValues: VALID,
-  },
-  {
+  }),
+  vendorFailure({
     id: "unavailable",
     chip: "Unavailable",
     label: "Vendor unavailable",
     description: "vendor-edge returns 503 on every attempt. Our route retries once, then gives up.",
-    expected: `502: ${MESSAGES.unavailable} Vendor attempts: 2.`,
-    expectedMessage: MESSAGES.unavailable,
-    expectedAttempts: 2,
-    kind: "vendor",
     vendorScenario: "unavailable",
-    initialValues: VALID,
-  },
-  {
+    status: "502",
+    message: MESSAGES.unavailable,
+    attempts: 2,
+  }),
+  vendorFailure({
     id: "server-error",
     chip: "Server error",
     label: "Vendor server error",
     description: "vendor-edge returns 500. Our route doesn't retry a 500, only a 503.",
-    expected: `502: ${MESSAGES.unavailable} Vendor attempts: 1.`,
-    expectedMessage: MESSAGES.unavailable,
-    expectedAttempts: 1,
-    kind: "vendor",
     vendorScenario: "server-error",
-    initialValues: VALID,
-  },
-  {
+    status: "502",
+    message: MESSAGES.unavailable,
+    attempts: 1,
+  }),
+  vendorFailure({
     id: "unauthorized",
     chip: "Bad api-key",
     label: "Vendor rejects our api-key",
     description: "vendor-edge returns 401, as if our api-key were wrong. Our route reports it as VENDOR_AUTH.",
-    expected: `502: ${MESSAGES.auth} Vendor attempts: 1.`,
-    expectedMessage: MESSAGES.auth,
-    expectedAttempts: 1,
-    kind: "vendor",
     vendorScenario: "unauthorized",
-    initialValues: VALID,
-  },
-  {
+    status: "502",
+    message: MESSAGES.auth,
+    attempts: 1,
+  }),
+  vendorFailure({
     id: "rejected",
     chip: "Rejected",
     label: "Vendor rejects the request",
     description: "vendor-edge returns 400, as if our validation had drifted from the vendor's. Our route reports it as VENDOR_REJECTED.",
-    expected: `502: ${MESSAGES.rejected} Vendor attempts: 1.`,
-    expectedMessage: MESSAGES.rejected,
-    expectedAttempts: 1,
-    kind: "vendor",
     vendorScenario: "rejected",
-    initialValues: VALID,
-  },
-  {
+    status: "502",
+    message: MESSAGES.rejected,
+    attempts: 1,
+  }),
+  vendorFailure({
     id: "bad-response",
     chip: "Bad contract",
     label: "Vendor breaks the contract",
     description: "vendor-edge returns 200 with a body that fails our schema (a non-UUID id and a string rate).",
-    expected: `502: ${MESSAGES.badResponse} Vendor attempts: 1.`,
-    expectedMessage: MESSAGES.badResponse,
-    expectedAttempts: 1,
-    kind: "vendor",
     vendorScenario: "bad-response",
-    initialValues: VALID,
-  },
-  {
+    status: "502",
+    message: MESSAGES.badResponse,
+    attempts: 1,
+  }),
+  vendorFailure({
     id: "empty-response",
     chip: "No body",
     label: "Vendor returns no body",
     description: "vendor-edge returns 204 with no body, which our route treats as a broken response.",
-    expected: `502: ${MESSAGES.badResponse} Vendor attempts: 1.`,
-    expectedMessage: MESSAGES.badResponse,
-    expectedAttempts: 1,
-    kind: "vendor",
     vendorScenario: "empty-response",
-    initialValues: VALID,
-  },
-  {
+    status: "502",
+    message: MESSAGES.badResponse,
+    attempts: 1,
+  }),
+  vendorFailure({
     id: "timeout",
     chip: "Timeout",
     label: "Vendor times out",
     description: "vendor-edge holds the response past our vendor timeout (3s by default). Our route aborts and doesn't retry.",
-    expected: `504 after about 3s: ${MESSAGES.timeout} Vendor attempts: 1.`,
-    expectedMessage: MESSAGES.timeout,
-    expectedAttempts: 1,
-    kind: "vendor",
     vendorScenario: "timeout",
-    initialValues: VALID,
-  },
+    status: "504 after about 3s",
+    message: MESSAGES.timeout,
+    attempts: 1,
+  }),
   {
     id: "client-validation",
     chip: "Browser",

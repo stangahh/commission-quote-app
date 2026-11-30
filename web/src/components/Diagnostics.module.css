@@ -1,0 +1,17 @@
+.diagnostics {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius);
+  color: var(--color-muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.diagnosticsLabel {
+  font-weight: 600;
+}
+
+.diagnostics code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}

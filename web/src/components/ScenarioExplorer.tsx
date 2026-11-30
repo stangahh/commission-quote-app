@@ -10,8 +10,6 @@ import {
 } from "./scenario-catalogue";
 import styles from "./ScenarioExplorer.module.css";
 
-// Compact chip rows. Each chip is a real radio (keyboard and screen-reader friendly);
-// its accessible name is the full label, its visible text the short chip.
 const ROWS: { label: string; matches: (entry: ScenarioEntry) => boolean }[] = [
   { label: "Success", matches: (e) => e.kind === "vendor" && !e.vendorScenario },
   { label: "Vendor", matches: (e) => e.kind === "vendor" && Boolean(e.vendorScenario) },
@@ -31,7 +29,7 @@ export function ScenarioExplorer({ initialScenarioId }: Props) {
   const [selectedId, setSelectedId] = useState(
     () => findScenario(initialScenarioId)?.id ?? DEFAULT_SCENARIO_ID,
   );
-  const selected = findScenario(selectedId) ?? SCENARIO_CATALOGUE[0];
+  const selected = findScenario(selectedId)!;
 
   function handleChange(event: ChangeEvent<HTMLInputElement>) {
     const id = event.target.value;

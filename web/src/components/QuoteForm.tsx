@@ -2,45 +2,37 @@
 
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import type { Quote } from "@/lib/quote-api";
-import { fetchQuote, fetchQuoteRaw, type FetchQuoteResult, type RequestDiagnostics } from "@/lib/quote-client";
+import { fetchQuote, type RequestDiagnostics } from "@/lib/quote-client";
 import {
   MAX_LOAN_AMOUNT,
   MAX_TERM_MONTHS,
+  RISK_BAND_LABELS,
   RISK_BANDS,
   type QuoteField,
-  type QuoteInput,
 } from "@/lib/quote-schema";
 import {
   FIELDS,
   firstErrors,
   keepNumeric,
-  toNumber,
+  toCandidate,
   validate,
   type FormErrors,
   type FormValues,
 } from "@/lib/parse-input";
 import type { VendorScenario } from "@/lib/scenarios";
+import { Diagnostics } from "./Diagnostics";
+import { Field } from "./Field";
 import { QuoteResult } from "./QuoteResult";
 import styles from "./QuoteForm.module.css";
 
 type RequestError = { message: string; requestId?: string };
-
-// What send() posts: validated input normally, or whatever was typed when the
-// demo page skips client validation to show the server's.
-type QuoteRequest = { raw: false; input: QuoteInput } | { raw: true; body: Record<string, unknown> };
 
 const EMPTY_VALUES: FormValues = { loanAmount: "", loanTermInMonths: "", riskBand: "" };
 
 // Common loan terms; each button fills the months field with years × 12.
 const TERM_PRESET_YEARS = [5, 10, 15, 20, 25, 30] as const;
 
-const RISK_BAND_LABELS: Record<(typeof RISK_BANDS)[number], string> = {
-  LOW: "Low",
-  MEDIUM: "Medium",
-  HIGH: "High",
-};
-
-export type QuoteFormProps = {
+type QuoteFormProps = {
   /** Demo only: sent as x-mock-scenario so the mock vendor behaves deterministically. */
   scenario?: VendorScenario;
   /** Demo only: skip client validation and send what was typed, to show the server's validation. */
@@ -54,29 +46,14 @@ export type QuoteFormProps = {
   outcomeHeader?: ReactNode;
 };
 
-/** Numbers where the text parses as one, otherwise the text itself; blanks are left out. */
-function toRawBody(values: FormValues): Record<string, unknown> {
-  const body: Record<string, unknown> = {};
-  const numbers = {
-    loanAmount: toNumber(values.loanAmount, { currency: true }),
-    loanTermInMonths: toNumber(values.loanTermInMonths),
-  };
-  for (const [field, parsed] of Object.entries(numbers)) {
-    if (parsed === undefined) continue;
-    body[field] = Number.isNaN(parsed) ? values[field as QuoteField] : parsed;
-  }
-  if (values.riskBand !== "") body.riskBand = values.riskBand;
-  return body;
-}
-
 export function QuoteForm({
   scenario,
-  skipClientValidation = false,
+  skipClientValidation,
   fetchImpl,
   initialValues,
-  showDiagnostics = false,
+  showDiagnostics,
   outcomeHeader,
-}: QuoteFormProps = {}) {
+}: QuoteFormProps) {
   const [values, setValues] = useState<FormValues>(() => ({ ...EMPTY_VALUES, ...initialValues }));
   const [errors, setErrors] = useState<FormErrors>({});
   const [pending, setPending] = useState(false);
@@ -84,12 +61,11 @@ export function QuoteForm({
   const [quote, setQuote] = useState<Quote | null>(null);
   // True once the inputs have changed since the quote on screen was generated.
   const [quoteIsStale, setQuoteIsStale] = useState(false);
-  // Set once a request completes; only rendered when showDiagnostics is on.
   const [diagnostics, setDiagnostics] = useState<RequestDiagnostics | null>(null);
 
   const formRef = useRef<HTMLFormElement>(null);
   const controllerRef = useRef<AbortController | null>(null);
-  const lastRequestRef = useRef<QuoteRequest | null>(null);
+  const lastRequestRef = useRef<object | null>(null);
 
   // Abort any in-flight request on unmount.
   useEffect(() => () => controllerRef.current?.abort(), []);
@@ -101,11 +77,11 @@ export function QuoteForm({
     if (element instanceof HTMLElement) element.focus();
   }
 
-  async function send(request: QuoteRequest) {
+  async function send(body: object) {
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;
-    lastRequestRef.current = request;
+    lastRequestRef.current = body;
     setPending(true);
     setRequestError(null);
     setDiagnostics(null);
@@ -113,9 +89,7 @@ export function QuoteForm({
 
     try {
       const options = { signal: controller.signal, scenario, fetchImpl };
-      const result: FetchQuoteResult = request.raw
-        ? await fetchQuoteRaw(request.body, options)
-        : await fetchQuote(request.input, options);
+      const result = await fetchQuote(body, options);
       setDiagnostics({ requestId: result.requestId, attempts: result.attempts });
       if (result.ok) {
         setQuote(result.quote);
@@ -144,12 +118,14 @@ export function QuoteForm({
     event.preventDefault();
     if (skipClientValidation) {
       setErrors({});
-      void send({ raw: true, body: toRawBody(values) });
+      // Send what was typed, blanks left out, to show the server's validation.
+      const entries = Object.entries(toCandidate(values)).filter(([, value]) => value !== undefined);
+      void send(Object.fromEntries(entries));
       return;
     }
     const { data, errors: nextErrors } = validate(values);
     showErrors(nextErrors);
-    if (data) void send({ raw: false, input: data });
+    if (data) void send(data);
   }
 
   function handleRetry() {
@@ -162,7 +138,7 @@ export function QuoteForm({
     setField(field, keepNumeric(field, event.target.value));
   }
 
-  // Shared by typing and the term presets, so both clear and recheck errors the same way.
+  // Shared by typing and the term presets.
   function setField(field: QuoteField, value: string) {
     const nextValues = { ...values, [field]: value };
     setValues(nextValues);
@@ -264,7 +240,6 @@ export function QuoteForm({
               "Generate Quote"
             )}
           </button>
-
         </form>
 
         <div className={styles.outcome}>
@@ -291,49 +266,6 @@ export function QuoteForm({
           {showDiagnostics && diagnostics && <Diagnostics {...diagnostics} />}
         </div>
       </div>
-    </div>
-  );
-}
-
-function Diagnostics({ requestId, attempts }: RequestDiagnostics) {
-  return (
-    <p className={styles.diagnostics} data-testid="diagnostics">
-      <span className={styles.diagnosticsLabel}>Request details:</span>{" "}
-      <span>
-        Reference: {requestId ? <code>{requestId}</code> : "none returned"}
-      </span>
-      <span aria-hidden="true"> · </span>
-      <span>Vendor attempts: {attempts ?? "not reported"}</span>
-    </p>
-  );
-}
-
-type FieldProps = {
-  field: QuoteField;
-  label: string;
-  hint?: string;
-  error?: string;
-  children: ReactNode;
-};
-
-/** Label, optional hint, the control and its error. The ids match fieldProps' aria-describedby. */
-function Field({ field, label, hint, error, children }: FieldProps) {
-  return (
-    <div className={styles.field}>
-      <label htmlFor={field} className={styles.label}>
-        {label}
-      </label>
-      {hint && (
-        <p id={`${field}-hint`} className={styles.hint}>
-          {hint}
-        </p>
-      )}
-      {children}
-      {error && (
-        <p id={`${field}-error`} className={styles.error}>
-          {error}
-        </p>
-      )}
     </div>
   );
 }

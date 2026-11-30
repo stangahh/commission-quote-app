@@ -96,17 +96,17 @@ describe("QuoteForm demo props", () => {
     expect(screen.getByTestId("diagnostics")).toHaveTextContent("req-400");
   });
 
-  it("with skipClientValidation, keeps unparseable text as a string and leaves blanks out", async () => {
+  it("with skipClientValidation, sends parsed numbers and leaves blanks out", async () => {
     const fetchImpl = fakeFetch(() => json(400, { error: { message: "Invalid", fieldErrors: {} } }));
     const user = userEvent.setup();
     render(
-      <QuoteForm skipClientValidation fetchImpl={fetchImpl} initialValues={{ loanAmount: "abc", loanTermInMonths: "" }} />,
+      <QuoteForm skipClientValidation fetchImpl={fetchImpl} initialValues={{ loanAmount: "250000", loanTermInMonths: "" }} />,
     );
 
     await user.click(screen.getByRole("button", { name: "Generate Quote" }));
 
     await screen.findByRole("alert");
-    expect(sentRequest(fetchImpl).body).toEqual({ loanAmount: "abc" });
+    expect(sentRequest(fetchImpl).body).toEqual({ loanAmount: 250000 });
   });
 
   it("shows diagnostics with the reference and vendor attempts", async () => {

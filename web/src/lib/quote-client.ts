@@ -1,11 +1,8 @@
 import { z } from "zod";
+import { MESSAGES } from "./messages";
 import { REQUEST_ID_HEADER, VENDOR_ATTEMPTS_HEADER, type Quote } from "./quote-api";
-import type { FieldErrors, QuoteInput } from "./quote-schema";
+import type { FieldErrors } from "./quote-schema";
 import { SCENARIO_HEADER, type VendorScenario } from "./scenarios";
-
-// Browser-side client for our own POST /api/quotes route. It only ever talks
-// to our server; the vendor api-key lives server-side and never comes near
-// this file.
 
 /** What the server told us about the request, when it said anything. */
 export type RequestDiagnostics = {
@@ -18,16 +15,13 @@ export type FetchQuoteResult =
   | ({ ok: true; quote: Quote } & RequestDiagnostics)
   | ({ ok: false; message: string; fieldErrors?: FieldErrors } & RequestDiagnostics);
 
-export type FetchQuoteOptions = {
+type FetchQuoteOptions = {
   signal?: AbortSignal;
   /** Demo only: asks the mock vendor for a deterministic behaviour (see scenarios.ts). */
   scenario?: VendorScenario;
   /** Defaults to the global fetch; the /scenarios page swaps it to simulate failures. */
   fetchImpl?: typeof fetch;
 };
-
-export const GENERIC_ERROR_MESSAGE =
-  "Couldn't reach the server. Check your connection and try again.";
 
 // Runtime shapes for what comes back over the wire. We don't trust the body
 // just because the status code looks right.
@@ -62,16 +56,8 @@ function readDiagnostics(headers: Headers): RequestDiagnostics {
   };
 }
 
-/** Validated input from the form: the normal path. */
-export function fetchQuote(input: QuoteInput, options?: FetchQuoteOptions): Promise<FetchQuoteResult> {
-  return fetchQuoteRaw(input, options);
-}
-
-/**
- * Sends any JSON body, unvalidated. Only the /scenarios page uses this directly,
- * to show the server's own validation (400 with fieldErrors).
- */
-export async function fetchQuoteRaw(
+/** Posts the body to our own /api/quotes route. The body is not validated here, so the /scenarios demo can show the server's 400. */
+export async function fetchQuote(
   body: unknown,
   { signal, scenario, fetchImpl = fetch }: FetchQuoteOptions = {},
 ): Promise<FetchQuoteResult> {
@@ -98,12 +84,12 @@ export async function fetchQuoteRaw(
       const parsed = quoteSchema.safeParse(json);
       return parsed.success
         ? { ok: true, quote: parsed.data, ...diagnostics }
-        : { ok: false, message: GENERIC_ERROR_MESSAGE, ...diagnostics };
+        : { ok: false, message: MESSAGES.generic, ...diagnostics };
     }
 
     const parsed = errorBodySchema.safeParse(json);
     if (!parsed.success) {
-      return { ok: false, message: GENERIC_ERROR_MESSAGE, ...diagnostics };
+      return { ok: false, message: MESSAGES.generic, ...diagnostics };
     }
     const { message, requestId, fieldErrors } = parsed.data.error;
     return {
@@ -115,8 +101,7 @@ export async function fetchQuoteRaw(
       ...(fieldErrors ? { fieldErrors: fieldErrors as FieldErrors } : {}),
     };
   } catch (error) {
-    // The caller cancelled on purpose; let it know rather than reporting a failure.
     if (isAbortError(error, signal)) throw error;
-    return { ok: false, message: GENERIC_ERROR_MESSAGE, ...diagnostics };
+    return { ok: false, message: MESSAGES.generic, ...diagnostics };
   }
 }

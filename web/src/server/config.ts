@@ -39,10 +39,8 @@ export function loadVendorConfig(
   return { baseUrl: VENDOR_BASE_URL, apiKey: VENDOR_API_KEY, timeoutMs: VENDOR_TIMEOUT_MS };
 }
 
-// Demo scenarios let the browser ask the mock vendor (vendor-edge) for a specific
-// behaviour via the x-mock-scenario header. MUST be off in production: the real
-// vendor should never receive that header. Read lazily, and independent of the
-// VENDOR_* settings, because the /scenarios page checks it too.
+// MUST be off in production. Read lazily, and independent of the VENDOR_* settings,
+// because the /scenarios page checks it too.
 export function demoScenariosEnabled(
   env: Record<string, string | undefined> = process.env,
 ): boolean {

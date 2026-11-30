@@ -11,13 +11,12 @@ const currency = new Intl.NumberFormat("en-AU", {
   currency: "AUD",
 });
 
-// `stale` means the inputs have changed since this quote was generated.
 type Props = { quote: Quote | null; stale?: boolean };
 
 // The live region is always mounted so screen readers announce the quote when
 // it appears or changes; regions inserted together with their content are
 // often not announced.
-export function QuoteResult({ quote, stale = false }: Props) {
+export function QuoteResult({ quote, stale }: Props) {
   return (
     <div aria-live="polite" className={styles.region}>
       {quote && (

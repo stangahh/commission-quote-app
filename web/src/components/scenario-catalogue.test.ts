@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { GENERIC_ERROR_MESSAGE } from "@/lib/quote-client";
 import { VENDOR_SCENARIOS } from "@/lib/scenarios";
-import { INTERNAL_ERROR_MESSAGE, vendorError } from "@/server/errors";
-import { DEFAULT_SCENARIO_ID, findScenario, MESSAGES, SCENARIO_CATALOGUE } from "./scenario-catalogue";
+import { DEFAULT_SCENARIO_ID, findScenario, SCENARIO_CATALOGUE } from "./scenario-catalogue";
 
 describe("scenario catalogue", () => {
   it("has unique ids and labels, and includes the default", () => {
@@ -24,15 +22,5 @@ describe("scenario catalogue", () => {
       expect(entry.fetchImpl !== undefined).toBe(entry.kind === "browser-simulated");
       if (entry.kind === "browser-simulated") expect(entry.label).toMatch(/simulated in the browser/);
     }
-  });
-
-  it("uses the same messages as the server and the client", () => {
-    expect(MESSAGES.unavailable).toBe(vendorError("unavailable").message);
-    expect(MESSAGES.auth).toBe(vendorError("auth").message);
-    expect(MESSAGES.rejected).toBe(vendorError("rejected").message);
-    expect(MESSAGES.badResponse).toBe(vendorError("bad_response").message);
-    expect(MESSAGES.timeout).toBe(vendorError("timeout").message);
-    expect(MESSAGES.internal).toBe(INTERNAL_ERROR_MESSAGE);
-    expect(MESSAGES.generic).toBe(GENERIC_ERROR_MESSAGE);
   });
 });
