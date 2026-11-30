@@ -3,13 +3,35 @@
 # vendor-edge stands in for the vendor's auth (api-key) and flakiness (random 503s, latency).
 # Nothing publishes ports here except the web app; the vendor services are only reachable
 # on the compose network, as a real third party would only be reachable via the app's server.
+#
+# Every service is hardened the same way: read-only root filesystem (tmpfs only where a
+# process genuinely writes), all capabilities dropped, no privilege escalation, non-root user.
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
 
 services:
   vendor-mock:
-    image: specmatic/specmatic:2.57.0
+    <<: *hardening
+    # Pinned by tag and multi-arch index digest (covers linux/amd64 and linux/arm64).
+    # To bump: docker buildx imagetools inspect specmatic/specmatic:<new-tag>
+    # and copy the top-level "Digest:". Keep the tag in package.json's validate:examples in step.
+    image: specmatic/specmatic:2.57.0@sha256:d1c2b99cbf01b26686c2db1ab2f7331ea0dffbc2fb13af8effb116167323d61e
+    # The image runs as root by default. Its wrapper script (/usr/local/bin/specmatic) is
+    # mode 0744, so only root can exec it; call the world-readable jar directly instead so we
+    # can run as an unprivileged uid. Recheck this path when bumping the image.
+    user: "1000:1000"
+    entrypoint: ["java", "-jar", "/usr/local/share/specmatic-snapshots/specmatic-snapshots.jar"]
     command: ["mock", "commission-quote.openapi.yaml"]
     volumes:
       - ./contracts:/usr/src/app:ro
+    # The JVM's scratch space (perf data, any extracted native libraries). Specmatic logs to
+    # stdout and writes nothing to its working dir, so no other writable path is needed.
+    tmpfs:
+      - /tmp:size=64m
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:9000/actuator/health"]
       interval: 5s
@@ -18,22 +40,37 @@ services:
       retries: 10
 
   vendor-edge:
+    <<: *hardening
     build: ./vendor-edge
     environment:
       VENDOR_API_KEY: ${VENDOR_API_KEY:?Set VENDOR_API_KEY in .env (copy .env.example)}
       UPSTREAM_URL: http://vendor-mock:9000
       FAILURE_RATE: ${FAILURE_RATE:-0.2}
       LATENCY_MS_MAX: ${LATENCY_MS_MAX:-0}
+      # Delays for the x-mock-scenario header's "slow" and "timeout" scenarios, in ms.
+      # SCENARIO_TIMEOUT_MS must stay greater than web's VENDOR_TIMEOUT_MS, or the
+      # "timeout" scenario answers before web gives up and never produces a 504.
+      SCENARIO_SLOW_MS: ${SCENARIO_SLOW_MS:-1500}
+      SCENARIO_TIMEOUT_MS: ${SCENARIO_TIMEOUT_MS:-10000}
+    # No tmpfs: the edge holds everything in memory and writes nothing to disk.
     depends_on:
       vendor-mock:
         condition: service_healthy
 
   web:
+    <<: *hardening
     build: ./web
     environment:
       VENDOR_BASE_URL: http://vendor-edge:8081
       VENDOR_API_KEY: ${VENDOR_API_KEY:?Set VENDOR_API_KEY in .env (copy .env.example)}
       VENDOR_TIMEOUT_MS: ${VENDOR_TIMEOUT_MS:-3000}
+      # Mock-only: enables /scenarios and forwards x-mock-scenario. Must be false for a real vendor.
+      ENABLE_DEMO_SCENARIOS: ${ENABLE_DEMO_SCENARIOS:-true}
+    # /app is root-owned and read-only. Next writes cached route output to route-cache at
+    # runtime, so only that path gets a tmpfs, owned by the image's `node` user (uid 1000).
+    # (.next/cache is only used by next/image and the fetch cache, which the app doesn't use.)
+    tmpfs:
+      - /app/.next/server/route-cache:uid=1000,gid=1000,mode=0755,size=64m
     depends_on:
       vendor-edge:
         condition: service_healthy
